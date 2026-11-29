@@ -4,14 +4,38 @@ from decimal import ROUND_HALF_UP, Decimal
 
 
 @dataclass(frozen=True)
-class SandboxRow:
-    """One assignment in the sandbox: its category, score, and max points."""
+class SandboxRow:  # pylint: disable=too-many-instance-attributes
+    """One assignment in the sandbox: its category, score, and max points.
+
+    A graded row starts locked at my real Canvas score; status says why a row starts
+    turned off ("Excused", or not counted toward my grade).
+    """
 
     category: str
     score: float
     max_points: float
     counts: bool = True
     extra_credit: bool = False
+    assignment_id: int | None = None
+    name: str = ""
+    graded: bool = False
+    status: str = ""
+
+
+@dataclass(frozen=True)
+class SandboxCategory:
+    """One grade category: its weight, and how many scores Canvas drops from it."""
+
+    id: str
+    name: str
+    weight: float
+    drop_lowest: int = 0
+    drop_highest: int = 0
+
+
+def starting_sandbox(groups):  # pylint: disable=unused-argument
+    """Not written yet: returns no categories or rows so every test fails on its assertion."""
+    return [], []
 
 
 def _percent(earned, possible):
