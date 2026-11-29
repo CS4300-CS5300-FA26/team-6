@@ -208,6 +208,12 @@ def get_course_grade(token, course_id, session=None):
 
 
 @sensitive_variables("token")
+def list_assignment_groups(token, course_id, session=None):  # pylint: disable=unused-argument
+    """Not written yet: returns no categories so every test fails on its assertion."""
+    return []
+
+
+@sensitive_variables("token")
 def get_course_file(token, course_id, file_id):
     """Return one course file's name, size in bytes, and download address."""
     info, _ = _get_json(
