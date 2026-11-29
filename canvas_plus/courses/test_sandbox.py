@@ -103,7 +103,10 @@ def test_ungraded_assignment_starts_at_full_marks(assignment):
 @pytest.mark.parametrize(("assignment", "status"), [
     (canvas_assignment(submission={"score": None, "excused": True}), "Excused"),
     (canvas_assignment(omit_from_final_grade=True), "Doesn't count toward your grade"),
-], ids=["excused", "not-counted"])
+    (canvas_assignment(points_possible=0, omit_from_final_grade=True,
+                       submission={"score": 2, "excused": None}),
+     "Doesn't count toward your grade"),
+], ids=["excused", "not-counted", "not-counted-extra-credit"])
 def test_assignment_canvas_leaves_out_starts_turned_off(assignment, status):
     """Given Canvas leaves an assignment out, when the sandbox opens, then it starts off."""
     assert [(row.counts, row.status) for row in starting_rows(assignment)] == [(False, status)]

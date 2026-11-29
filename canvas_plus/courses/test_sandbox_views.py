@@ -260,6 +260,21 @@ class GradeSandboxRecalculationTests(ConnectedStudentTestCase):
         self.assertEqual(self.shown(response, "value-12"), "100 / 200")
         self.assertEqual(self.shown(response, "changed-12"), "Changed")
 
+    def test_assignments_canvas_leaves_out_cannot_be_tried(self, _list_courses):
+        """Excused and not-counted sliders are locked, and a score sent for one is ignored."""
+        page = BeautifulSoup(self.client.get(self.url).content, "html.parser")
+        for name in ("HW 2", "Reading log"):
+            slider = page.find("input", attrs={"aria-label": f"Score for {name}"})
+            self.assertIsNotNone(slider, f"No score slider for {name}")
+            self.assertTrue(slider.has_attr("disabled"), f"{name} can still be moved")
+            self.assertIsNone(slider.get("name"), f"{name} still sends a score")
+
+        response = self.try_scores({"score-22": "0", "score-23": "0"})
+
+        results = BeautifulSoup(response.content, "html.parser")
+        self.assertIsNone(results.find(id="changed-22"), "HW 2 was marked as changed")
+        self.assertEqual(self.shown(response, "sandbox-grade"), "93.2%")
+
     def test_locked_scores_stay_at_my_real_score(self, _list_courses):
         """A score sent for a locked assignment is ignored; my real score is used."""
         self.client.get(self.url)
