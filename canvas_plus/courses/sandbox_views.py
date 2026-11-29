@@ -13,14 +13,23 @@ TEMPLATE = "courses/grade_sandbox.html"
 
 
 def _sandbox_context(canvas_course, groups):
-    """The page's categories, rows, and grades, starting from my real Canvas grades."""
+    """The page's categories, rows, and grades, starting from my real Canvas grades.
+
+    Only students get a sandbox, and never when the instructor hides the course total.
+    """
+    canvas_grade = current_grade(canvas_course)
+    if canvas_grade is None:
+        return {"not_student": True}
+    if canvas_course.get("hide_final_grades"):
+        return {"hidden_total": canvas_grade}
     categories, rows = starting_sandbox(groups)
     weighted = canvas_course.get("apply_assignment_group_weights", False)
     weights = {category.id: category.weight for category in categories}
     grade = sandbox_grade(weights, rows, weighted=weighted)
     return {
-        "canvas_grade": current_grade(canvas_course),
+        "canvas_grade": canvas_grade,
         "sandbox_grade": "—" if grade is None else f"{score(grade)}%",
+        "no_assignments": not rows,
         "weighted": weighted,
         "categories": [
             {"category": category, "rows": [row for row in rows if row.category == category.id]}
@@ -45,6 +54,8 @@ def grade_sandbox(request, course_id):
                 list_assignment_groups(token, course_id, session=session))
 
     found, state = _load_from_canvas(request.user, load)
+    if found is None and not state:
+        return render(request, TEMPLATE, {"not_found": True}, status=404)
     context = dict(state)
     if found:
         course, canvas_course, groups = found
