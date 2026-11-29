@@ -11,15 +11,19 @@ would need a new test setup and would split the math across two languages.
 
 ## Decision
 
-Keep the grade math in Python. Each slider change sends the sandbox form to a Django
-view, which computes the grade from the submitted values and returns the updated grade
-panel; htmx swaps it into the page. htmx is a pinned static file, not inline script.
-The calculation never calls Canvas; Canvas is read once when the page opens.
+Keep the grade math in Python. When the page opens, the starting sandbox read from
+Canvas is kept in the student's session. Each slider change sends only the tried scores
+to a Django view, which validates them, combines them with the saved sandbox, and
+returns the updated grade, category totals, and score labels; htmx swaps those in
+without replacing the sliders. htmx is a pinned static file, not inline script. The
+calculation never calls Canvas; Canvas is read once when the page opens.
 
 ## Consequences
 
 The math is tested with pytest like the rest of the app, and Behave exercises it as an
 ordinary request. The grade updates a moment after a slider moves rather than during
-the drag. Every change is a request to our server, so input is validated by a Django
-form, the number of rows is capped, and requests are synced so a slow response can't
-overwrite a newer one.
+the drag. Locked scores, weights, and categories never come from the browser, so they
+can't be tampered with, and each request carries one field per slider, far under
+Django's limit on form fields. Tried scores are validated by a Django form, and
+requests are synced so a slow response can't overwrite a newer one. If the session is
+gone, the page reloads and reads Canvas again.
