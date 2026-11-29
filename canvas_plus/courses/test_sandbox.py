@@ -36,7 +36,7 @@ HOMEWORK = SandboxRow("homework", 18, 20)
         "score-over-max", "extra-credit-assignment", "weights-under-100", "weights-over-100",
         "rounds-half-up"])
 def test_sandbox_grade_agrees_with_canvas(weights, rows, weighted, grade):
-    """Given my course's assignments, when only what counts is used, then the grade matches Canvas."""
+    """Given my assignments, when only what counts is used, then the grade matches Canvas."""
     assert sandbox_grade(weights, rows, weighted=weighted) == grade
 
 
