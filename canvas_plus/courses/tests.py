@@ -250,6 +250,16 @@ class CoursePageTests(ConnectedStudentTestCase):
         self.assertIsNotNone(session)
         self.canvas_grade.assert_called_once_with("fake-canvas-token", 1, session=session)
 
+    @patch("courses.views.get_course_syllabus", return_value=None)
+    def test_course_page_links_to_its_grade_sandbox(self, _syllabus, _list_courses):
+        """Next to my grade, the course page offers its grade sandbox."""
+        self.canvas_grade.return_value = GRADED_COURSE
+
+        page = BeautifulSoup(self.open_course().content, "html.parser")
+
+        sandbox_url = reverse("grade_sandbox", args=[1])
+        self.assertIsNotNone(page.find("a", href=sandbox_url, string="Try what-if grades"))
+
     @patch("courses.views.get_course_syllabus", return_value=FORMATTED_SYLLABUS)
     def test_course_where_i_am_not_a_student_has_no_grade_line(self, _syllabus, _list_courses):
         """No empty grade line is left on the page when Canvas has no grade of mine."""
