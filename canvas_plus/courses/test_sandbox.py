@@ -144,8 +144,10 @@ def test_categories_keep_their_name_weight_and_drop_rules():
 def test_sandbox_from_canvas_agrees_with_my_canvas_grade():
     """Given a course from Canvas, when only my graded work counts, then the grade matches."""
     categories, rows = starting_sandbox([
-        canvas_group([canvas_assignment(),
-                      canvas_assignment(id=12, name="Final", points_possible=200, submission=None)]),
+        canvas_group([
+            canvas_assignment(),
+            canvas_assignment(id=12, name="Final", points_possible=200, submission=None),
+        ]),
         canvas_group([
             canvas_assignment(id=21, name="HW 1", points_possible=20,
                               submission={"score": 18, "excused": False}),
