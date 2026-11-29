@@ -7,6 +7,7 @@ from django.core.cache import cache
 from django.urls import reverse
 
 # pylint: disable=import-error
+from accounts.canvas_client import CanvasAPIError, CanvasAuthenticationError
 from courses.tests import CURRENT_COURSE, ConnectedStudentTestCase
 
 # Canvas's grade counts graded work only: exams 86 of 100 and homework 18 of 20,
@@ -118,3 +119,98 @@ class GradeSandboxPageTests(ConnectedStudentTestCase):
         self.assertIsNotNone(session)
         list_courses.assert_called_once_with("fake-canvas-token", session=session)
         self.canvas_groups.assert_called_once_with("fake-canvas-token", 1, session=session)
+
+
+@pytest.mark.integration
+@patch("courses.views.list_courses", return_value=[CURRENT_COURSE])
+class GradeSandboxStateTests(ConnectedStudentTestCase):
+    """The grade sandbox explains when it can't open, instead of showing an empty page."""
+
+    def setUp(self):
+        super().setUp()
+        cache.clear()
+        grade = patch("courses.sandbox_views.get_course_grade", return_value=CANVAS_GRADE)
+        self.canvas_grade = grade.start()
+        self.addCleanup(grade.stop)
+        groups = patch("courses.sandbox_views.list_assignment_groups", return_value=GROUPS)
+        self.canvas_groups = groups.start()
+        self.addCleanup(groups.stop)
+
+    def open_sandbox(self, course_id=1):
+        """Open one course's grade sandbox as the signed-in student."""
+        return self.client.get(reverse("grade_sandbox", args=[course_id]))
+
+    def test_course_not_in_my_list_is_not_found(self, _list_courses):
+        """Only my own current courses open, and Canvas is never asked about others."""
+        response = self.open_sandbox(999)
+
+        self.assertContains(response, "Course not found", status_code=404)
+        self.canvas_grade.assert_not_called()
+        self.canvas_groups.assert_not_called()
+
+    def test_student_only(self, _list_courses):
+        """Someone who isn't a student in the course is told the sandbox is for students."""
+        self.canvas_grade.return_value = {"enrollments": [{"type": "ta"}]}
+
+        response = self.open_sandbox()
+
+        self.assertContains(response, "The grade sandbox is only for students")
+        self.assertNotContains(response, 'type="range"')
+
+    def test_hidden_course_total_is_respected(self, _list_courses):
+        """When my instructor hides the course total, the sandbox doesn't work one out."""
+        self.canvas_grade.return_value = {**CANVAS_GRADE, "hide_final_grades": True}
+
+        response = self.open_sandbox()
+
+        self.assertContains(response, "Your instructor isn&#x27;t showing a course total")
+        self.assertNotContains(response, 'type="range"')
+
+    def test_course_with_no_assignments_says_so(self, _list_courses):
+        """A course with nothing in Canvas yet says so, and the grade shows a dash."""
+        self.canvas_groups.return_value = [{"id": 1, "name": "Exams", "group_weight": 60,
+                                            "assignments": []}]
+
+        page = BeautifulSoup(self.open_sandbox().content, "html.parser")
+
+        self.assertIn("No assignments in Canvas yet", page.get_text())
+        grade = page.find(id="sandbox-grade")
+        self.assertIsNotNone(grade, "No sandbox grade on the page")
+        self.assertEqual(grade.get_text(strip=True), "—")
+
+    def test_canvas_outage_asks_to_try_again(self, _list_courses):
+        """If Canvas can't send my assignments, I'm asked to try again."""
+        self.canvas_groups.side_effect = CanvasAPIError("Down")
+
+        response = self.open_sandbox()
+
+        self.assertContains(response, "Unable to load your grades. Please try again.")
+
+    def test_rejected_token_asks_to_reconnect(self, _list_courses):
+        """A token Canvas rejects is saved as expired and I'm asked to reconnect."""
+        self.canvas_groups.side_effect = CanvasAuthenticationError("Rejected")
+
+        response = self.open_sandbox()
+
+        self.connection.refresh_from_db()
+        self.assertFalse(self.connection.is_valid)
+        self.assertContains(response, "Your Canvas connection expired. Please reconnect.")
+
+    def test_missing_connection_asks_to_connect(self, list_courses):
+        """Without a saved connection, I'm asked to connect and Canvas is never asked."""
+        self.connection.delete()
+
+        response = self.open_sandbox()
+
+        self.assertContains(response, "Connect Canvas to see your courses")
+        list_courses.assert_not_called()
+        self.canvas_groups.assert_not_called()
+
+    def test_signed_out_visitor_is_sent_to_sign_in(self, _list_courses):
+        """The sandbox is only for signed-in students."""
+        self.client.logout()
+
+        response = self.open_sandbox()
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("login"), response["Location"])
