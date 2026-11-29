@@ -33,9 +33,47 @@ class SandboxCategory:
     drop_highest: int = 0
 
 
-def starting_sandbox(groups):  # pylint: disable=unused-argument
-    """Not written yet: returns no categories or rows so every test fails on its assertion."""
-    return [], []
+NOT_COUNTED = "Doesn't count toward your grade"
+
+
+def _starting_row(category, assignment):
+    """The sandbox row for one Canvas assignment, or None when there's nothing to try."""
+    points = assignment.get("points_possible")
+    submission = assignment.get("submission") or {}
+    score = submission.get("score")
+    if assignment.get("grading_type") == "not_graded" or points is None:
+        return None
+    shown = {"category": category, "assignment_id": assignment["id"], "name": assignment["name"]}
+    if not points:  # Canvas counts a score on a 0-point assignment as extra credit
+        if score is None:
+            return None
+        return SandboxRow(score=score, max_points=score, extra_credit=True, graded=True, **shown)
+    if submission.get("excused"):
+        status = "Excused"
+    elif assignment.get("omit_from_final_grade"):
+        status = NOT_COUNTED
+    else:
+        status = ""
+    return SandboxRow(score=points if score is None else score, max_points=points,
+                      counts=not status, graded=score is not None, status=status, **shown)
+
+
+def starting_sandbox(groups):
+    """The sandbox's categories and rows from Canvas: graded rows at my real scores,
+    ungraded rows at full marks, and rows Canvas leaves out turned off."""
+    categories, rows = [], []
+    for group in groups:
+        category = str(group["id"])
+        rules = group.get("rules") or {}
+        categories.append(SandboxCategory(
+            category, group["name"], group.get("group_weight") or 0,
+            drop_lowest=rules.get("drop_lowest", 0), drop_highest=rules.get("drop_highest", 0),
+        ))
+        for assignment in group.get("assignments", []):
+            row = _starting_row(category, assignment)
+            if row is not None:
+                rows.append(row)
+    return categories, rows
 
 
 def _percent(earned, possible):
