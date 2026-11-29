@@ -87,6 +87,16 @@ def _possible(row):
     return 0 if row.extra_credit else row.max_points
 
 
+def category_totals(rows):
+    """Points earned and possible in each category, from the assignments that count."""
+    totals = {}
+    for row in rows:
+        if row.counts:
+            earned, possible = totals.get(row.category, (0, 0))
+            totals[row.category] = (earned + row.score, possible + _possible(row))
+    return totals
+
+
 def sandbox_grade(weights, rows, weighted=True):
     """The course grade from the assignments that count, or None when nothing counts.
 

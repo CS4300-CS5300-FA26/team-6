@@ -278,3 +278,6 @@ details[open] > summary.button-secondary { margin-bottom: 0.5rem; }
 .sandbox-score input[type="range"]:disabled { opacity: 0.45; }
 .sandbox-value { min-width: 6rem; text-align: right; font-variant-numeric: tabular-nums; }
 .sandbox-lock { margin: 0.25rem 0 0; font-size: 0.8rem; color: #284b6d; }
+.sandbox-total { margin-left: auto; font-weight: 700; font-variant-numeric: tabular-nums; }
+.sandbox-changed:not(:empty) { padding: 0.05rem 0.4rem; border: 1px solid #9b1c13; border-radius: 4px;
+  color: #9b1c13; font-size: 0.75rem; }

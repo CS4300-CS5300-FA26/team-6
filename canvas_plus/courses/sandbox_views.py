@@ -1,46 +1,124 @@
 """The grade sandbox page: try scores on my assignments and watch my grade change."""
+from dataclasses import asdict, replace
+from functools import wraps
+
+from django import forms
 from django.contrib.auth.decorators import login_required
+from django.contrib.auth.views import redirect_to_login
+from django.http import HttpResponse, HttpResponseBadRequest
 from django.shortcuts import render
+from django.urls import reverse
 from django.views.decorators.debug import sensitive_variables
 
 from accounts.canvas_client import get_course_grade, list_assignment_groups
 from .grades import current_grade
-from .sandbox import sandbox_grade, starting_sandbox
+from .sandbox import (SandboxCategory, SandboxRow, category_totals, sandbox_grade,
+                      starting_sandbox)
 from .templatetags.scores import score
 from .views import _current_courses, _load_from_canvas
 
 TEMPLATE = "courses/grade_sandbox.html"
+RESULTS_TEMPLATE = "courses/includes/sandbox_results.html"
 
 
-def _sandbox_context(canvas_course, groups):
-    """The page's categories, rows, and grades, starting from my real Canvas grades.
+class TriedScoresForm(forms.Form):
+    """The scores I'm trying on unlocked assignments; locked rows have no field."""
 
-    Only students get a sandbox, and never when the instructor hides the course total.
-    """
-    canvas_grade = current_grade(canvas_course)
-    if canvas_grade is None:
-        return {"not_student": True}
-    if canvas_course.get("hide_final_grades"):
-        return {"hidden_total": canvas_grade}
-    categories, rows = starting_sandbox(groups)
-    weighted = canvas_course.get("apply_assignment_group_weights", False)
-    weights = {category.id: category.weight for category in categories}
-    grade = sandbox_grade(weights, rows, weighted=weighted)
+    def __init__(self, data, rows):
+        super().__init__(data)
+        for row in rows:
+            if not row.graded:
+                self.fields[f"score-{row.assignment_id}"] = forms.FloatField(
+                    required=False, min_value=0, max_value=row.max_points)
+
+    def tried(self, row):
+        """The score to use for a row: the one I'm trying, or where it started."""
+        if row.graded:
+            return row.score
+        value = self.cleaned_data.get(f"score-{row.assignment_id}")
+        return row.score if value is None else value
+
+
+def _login_required(view):
+    """Like login_required, but an htmx request is sent to sign in as a whole page."""
+    @wraps(view)
+    def wrapper(request, *args, **kwargs):
+        """Send a signed-out htmx request to sign in, and anything else through login_required."""
+        if not request.user.is_authenticated and request.headers.get("HX-Request"):
+            sign_in = redirect_to_login(request.get_full_path())["Location"]
+            return HttpResponse(headers={"HX-Redirect": sign_in})
+        return login_required(view)(request, *args, **kwargs)
+    return wrapper
+
+
+def _session_key(course_id):
+    return f"grade-sandbox:{course_id}"
+
+
+def _save_sandbox(request, course_id, categories, rows, weighted):
+    """Keep the starting sandbox so sliders only need to send the scores I try."""
+    request.session[_session_key(course_id)] = {
+        "weighted": weighted,
+        "categories": [asdict(category) for category in categories],
+        "rows": [asdict(row) for row in rows],
+    }
+
+
+def _saved_sandbox(request, course_id):
+    """The starting sandbox saved when the page opened, or None if there isn't one."""
+    saved = request.session.get(_session_key(course_id))
+    if saved is None:
+        return None
+    return ([SandboxCategory(**category) for category in saved["categories"]],
+            [SandboxRow(**row) for row in saved["rows"]], saved["weighted"])
+
+
+def _total_text(total):
+    """A category's points earned of points possible, as shown in its header."""
+    if total is None or not total[1]:
+        return "Nothing counted"
+    return f"{score(total[0])} / {score(total[1])}"
+
+
+def _results(categories, starting_rows, rows, weighted):
+    """The grade, category totals, and rows to show, marking rows I've changed."""
+    grade = sandbox_grade({category.id: category.weight for category in categories},
+                          rows, weighted=weighted)
+    totals = category_totals(rows)
+    shown = [{"row": row, "changed": row.score != start.score}
+             for row, start in zip(rows, starting_rows)]
     return {
-        "canvas_grade": canvas_grade,
         "sandbox_grade": "—" if grade is None else f"{score(grade)}%",
-        "no_assignments": not rows,
         "weighted": weighted,
         "categories": [
-            {"category": category, "rows": [row for row in rows if row.category == category.id]}
+            {"category": category, "total": _total_text(totals.get(category.id)),
+             "rows": [item for item in shown if item["row"].category == category.id]}
             for category in categories
         ],
     }
 
 
-@login_required
+def _recalculate(request, course_id):
+    """Recalculate with the scores I'm trying; Canvas isn't asked again."""
+    saved = _saved_sandbox(request, course_id)
+    if saved is None:
+        return HttpResponse(headers={"HX-Redirect": reverse("grade_sandbox", args=[course_id])})
+    categories, rows, weighted = saved
+    form = TriedScoresForm(request.POST, rows)
+    if not form.is_valid():
+        return HttpResponseBadRequest("Each score must be a number from 0 to its max points.")
+    tried = [replace(row, score=form.tried(row)) for row in rows]
+    return render(request, RESULTS_TEMPLATE, _results(categories, rows, tried, weighted))
+
+
+@_login_required
 def grade_sandbox(request, course_id):
-    """Show one current course's grade sandbox, starting from my real Canvas grades."""
+    """Show one current course's grade sandbox, starting from my real Canvas grades.
+
+    Only students get a sandbox, and never when the instructor hides the course total.
+    """
+    if request.method == "POST":
+        return _recalculate(request, course_id)
 
     @sensitive_variables("token")
     def load(connection, token, session):
@@ -59,5 +137,16 @@ def grade_sandbox(request, course_id):
     context = dict(state)
     if found:
         course, canvas_course, groups = found
-        context.update(_sandbox_context(canvas_course, groups), course=course)
+        context["course"] = course
+        canvas_grade = current_grade(canvas_course)
+        if canvas_grade is None:
+            context["not_student"] = True
+        elif canvas_course.get("hide_final_grades"):
+            context["hidden_total"] = canvas_grade
+        else:
+            categories, rows = starting_sandbox(groups)
+            weighted = canvas_course.get("apply_assignment_group_weights", False)
+            _save_sandbox(request, course_id, categories, rows, weighted)
+            context.update(_results(categories, rows, rows, weighted),
+                           canvas_grade=canvas_grade, no_assignments=not rows)
     return render(request, TEMPLATE, context)
