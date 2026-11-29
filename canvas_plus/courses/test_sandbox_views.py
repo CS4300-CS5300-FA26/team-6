@@ -214,3 +214,129 @@ class GradeSandboxStateTests(ConnectedStudentTestCase):
 
         self.assertEqual(response.status_code, 302)
         self.assertIn(reverse("login"), response["Location"])
+
+
+def big_course(count):
+    """One category with this many ungraded 10-point assignments."""
+    return [{"id": 1, "name": "Quizzes", "group_weight": 100, "assignments": [
+        canvas_assignment(1000 + number, f"Quiz {number}", 10) for number in range(count)]}]
+
+
+@pytest.mark.integration
+@patch("courses.views.list_courses", return_value=[CURRENT_COURSE])
+class GradeSandboxRecalculationTests(ConnectedStudentTestCase):
+    """Moving a slider recalculates my grade without asking Canvas again."""
+
+    def setUp(self):
+        super().setUp()
+        cache.clear()
+        grade = patch("courses.sandbox_views.get_course_grade", return_value=CANVAS_GRADE)
+        self.canvas_grade = grade.start()
+        self.addCleanup(grade.stop)
+        groups = patch("courses.sandbox_views.list_assignment_groups", return_value=GROUPS)
+        self.canvas_groups = groups.start()
+        self.addCleanup(groups.stop)
+        self.url = reverse("grade_sandbox", args=[1])
+
+    def try_scores(self, scores, client=None):
+        """Send tried scores the way htmx does when a slider moves."""
+        return (client or self.client).post(self.url, scores, HTTP_HX_REQUEST="true")
+
+    def shown(self, response, element_id):
+        """The text of one element in a response."""
+        element = BeautifulSoup(response.content, "html.parser").find(id=element_id)
+        self.assertIsNotNone(element, f"No #{element_id} in the response")
+        return element.get_text(" ", strip=True)
+
+    def test_trying_a_score_updates_my_grade(self, _list_courses):
+        """Lowering the final updates the grade, its category total, its label, and marks it."""
+        self.client.get(self.url)
+
+        response = self.try_scores({"score-12": "100"})
+
+        # Exams (86 + 100) of 300 is 62%: 0.62 * 60 + 0.90 * 40 = 73.2
+        self.assertEqual(self.shown(response, "sandbox-grade"), "73.2%")
+        self.assertEqual(self.shown(response, "total-1"), "186 / 300")
+        self.assertEqual(self.shown(response, "value-12"), "100 / 200")
+        self.assertEqual(self.shown(response, "changed-12"), "Changed")
+
+    def test_locked_scores_stay_at_my_real_score(self, _list_courses):
+        """A score sent for a locked assignment is ignored; my real score is used."""
+        self.client.get(self.url)
+
+        response = self.try_scores({"score-11": "0", "score-12": "100"})
+
+        # The midterm stays 86, so this matches lowering only the final
+        self.assertEqual(self.shown(response, "sandbox-grade"), "73.2%")
+
+    def test_score_outside_its_slider_is_refused(self, _list_courses):
+        """Only a real number from 0 to the assignment's max is accepted."""
+        self.client.get(self.url)
+
+        for tried in ("-1", "200.01", "abc", "nan", "inf"):
+            with self.subTest(tried=tried):
+                self.assertEqual(self.try_scores({"score-12": tried}).status_code, 400)
+
+    def test_recalculating_never_calls_canvas(self, list_courses):
+        """Canvas is read once when the page opens; sliders only do math."""
+        self.client.get(self.url)
+        for canvas_call in (list_courses, self.canvas_grade, self.canvas_groups):
+            canvas_call.reset_mock()
+
+        self.try_scores({"score-12": "100"})
+
+        list_courses.assert_not_called()
+        self.canvas_grade.assert_not_called()
+        self.canvas_groups.assert_not_called()
+
+    def test_recalculating_before_the_page_opens_reloads_it(self, _list_courses):
+        """Without a sandbox to recalculate, the page reloads and reads Canvas again."""
+        response = self.try_scores({"score-12": "100"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers.get("HX-Redirect"), self.url)
+
+    def test_signed_out_slider_sends_me_to_sign_in(self, _list_courses):
+        """If my session ends mid-drag, the whole page goes to sign in, not the grade box."""
+        self.client.get(self.url)
+        self.client.logout()
+
+        response = self.try_scores({"score-12": "100"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.headers.get("HX-Redirect", "").startswith(reverse("login")))
+
+    def test_recalculating_needs_the_csrf_token(self, _list_courses):
+        """A tried score from another site, without this page's token, is refused."""
+        client = self.client_class(enforce_csrf_checks=True)
+        client.force_login(self.user)
+        client.get(self.url)
+
+        self.assertEqual(self.try_scores({"score-12": "100"}, client=client).status_code, 403)
+
+    def test_sliders_are_wired_for_live_recalculation(self, _list_courses):
+        """Sliders post to this page with htmx, which swaps the grade but never a slider."""
+        page = BeautifulSoup(self.client.get(self.url).content, "html.parser")
+
+        form = page.find("form", id="sandbox-form")
+        self.assertIsNotNone(form, "No sandbox form on the page")
+        self.assertEqual(form.get("hx-post"), self.url)
+        self.assertIn("input", form.get("hx-trigger", ""))
+        self.assertEqual(form.get("hx-target"), "#sandbox-grade")
+        self.assertEqual(form.get("hx-sync"), "this:replace")
+        self.assertIsNotNone(form.find("input", attrs={"name": "csrfmiddlewaretoken"}))
+        final = form.find("input", attrs={"aria-label": "Score for Final"})
+        midterm = form.find("input", attrs={"aria-label": "Score for Midterm"})
+        self.assertEqual(final.get("name"), "score-12")
+        self.assertIsNone(midterm.get("name"))
+        self.assertIsNotNone(page.find("script", src=lambda src: src and
+                                       src.endswith("js/htmx.min.js")))
+
+    def test_big_course_still_recalculates(self, _list_courses):
+        """A course with 300 assignments stays well under Django's limit on form fields."""
+        self.canvas_groups.return_value = big_course(300)
+        self.client.get(self.url)
+
+        response = self.try_scores({f"score-{1000 + number}": "5" for number in range(300)})
+
+        self.assertEqual(self.shown(response, "sandbox-grade"), "50%")
