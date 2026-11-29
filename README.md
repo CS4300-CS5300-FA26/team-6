@@ -53,10 +53,12 @@ team-6/
 │   ├── courses/                        # Current course list, course pages, and syllabus files
 │   │   ├── templates/courses/
 │   │   │   ├── includes/
-│   │   │   │   └── file_viewer.html    # In-place PDF viewer with a download link
+│   │   │   │   ├── file_viewer.html    # In-place PDF viewer with a download link
+│   │   │   │   └── sandbox_*.html      # Grade sandbox pieces htmx swaps in place
 │   │   │   ├── course_detail.html
 │   │   │   ├── course_list.html
 │   │   │   ├── file_download_failed.html
+│   │   │   ├── grade_sandbox.html      # Try what-if scores on my assignments
 │   │   │   └── file_message.html       # Messages shown inside the file viewer
 │   │   ├── apps.py
 │   │   ├── assignment_summary.py       # Upcoming and past/graded summary selection
@@ -64,10 +66,14 @@ team-6/
 │   │   ├── current.py                  # Which courses count as current
 │   │   ├── files.py                    # Turns syllabus file links into viewers and downloads
 │   │   ├── grades.py                   # The current grade line on a course page
+│   │   ├── sandbox.py                  # Grade sandbox math and its starting rows
+│   │   ├── sandbox_views.py            # Grade sandbox page and live recalculation
 │   │   ├── syllabus.py                 # Makes Canvas syllabus HTML safe to show
 │   │   ├── test_current.py
 │   │   ├── test_files.py
 │   │   ├── test_grades.py
+│   │   ├── test_sandbox.py
+│   │   ├── test_sandbox_views.py
 │   │   ├── test_syllabus.py
 │   │   ├── tests.py
 │   │   ├── urls.py
@@ -80,6 +86,7 @@ team-6/
 │   │   │   ├── course_grade_steps.py
 │   │   │   ├── course_hub_assignments_steps.py # Course summary acceptance steps
 │   │   │   ├── course_list_steps.py
+│   │   │   ├── grade_sandbox_steps.py
 │   │   │   └── landing_steps.py
 │   │   ├── assignments_page.feature
 │   │   ├── assignment_search.feature
@@ -88,15 +95,18 @@ team-6/
 │   │   ├── course_hub_assignments.feature # Course summary acceptance scenarios
 │   │   ├── course_page.feature
 │   │   ├── courses.feature
+│   │   ├── grade_sandbox.feature
 │   │   ├── landing_page.feature
 │   │   └── syllabus_files.feature
+│   ├── static/js/htmx.min.js           # Pinned htmx 2.0.4 for the grade sandbox
 │   ├── templates/                      # Shared layout and landing page
 │   │   ├── base.html
 │   │   └── landing.html
 │   └── manage.py
 ├── docs/
 │   ├── adr/
-│   │   └── 0001-canvas-token-storage.md # Token storage architecture decision
+│   │   ├── 0001-canvas-token-storage.md # Token storage architecture decision
+│   │   └── 0002-live-recalculation-with-htmx.md # Grade sandbox live recalculation
 │   └── canvas-connection.md            # Implementation study guide
 ├── src/
 │   └── main.py                         # Placeholder module used by CI
@@ -431,6 +441,10 @@ Jackson McGuire used Claude Code to help build the syllabus file preview. Jackso
 #### Current grade on the course page
 
 Jackson McGuire used Claude Code to help build the current grade on the course page. Jackson ran every test red and green himself, and checked each course's grade against Canvas's own Grades page on a local server.
+
+#### Grade sandbox: try what-if scores
+
+Jackson McGuire used Claude Code to help build the grade sandbox's what-if scores. Jackson ran every test red and green himself, flip-checked the tests that passed on their first run, and confirmed on a local server that the sandbox starts at his real Canvas grade and that sliders recalculate it. That local check found Canvas sending null flags, which was fixed with a regression test first.
 
 #### Generating Study Sessiosn [Backend]
 
