@@ -220,6 +220,14 @@ def _readable_number(value, highest):
     return isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= highest
 
 
+def _optional(value, kind):
+    """True when a field is absent or null, or has the expected type.
+
+    Canvas sends unset flags as null (an ordinary submission's "excused" is null).
+    """
+    return value is None or isinstance(value, kind)
+
+
 def _readable_id(value):
     """True for a Canvas id: a whole number, not True or False."""
     return isinstance(value, int) and not isinstance(value, bool)
@@ -233,7 +241,7 @@ def _readable_submission(submission):
         return False
     score = submission.get("score")
     return ((score is None or _readable_number(score, MAX_ASSIGNMENT_POINTS))
-            and isinstance(submission.get("excused", False), bool))
+            and _optional(submission.get("excused"), bool))
 
 
 def _readable_assignment(assignment):
@@ -244,8 +252,8 @@ def _readable_assignment(assignment):
     return (_readable_id(assignment.get("id"))
             and isinstance(assignment.get("name"), str)
             and (points is None or _readable_number(points, MAX_ASSIGNMENT_POINTS))
-            and isinstance(assignment.get("omit_from_final_grade", False), bool)
-            and isinstance(assignment.get("grading_type", ""), str)
+            and _optional(assignment.get("omit_from_final_grade"), bool)
+            and _optional(assignment.get("grading_type"), str)
             and _readable_submission(assignment.get("submission")))
 
 
