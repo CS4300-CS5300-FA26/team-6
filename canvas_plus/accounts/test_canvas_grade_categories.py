@@ -93,6 +93,19 @@ def test_assignment_groups_request_reuses_the_supplied_session():
 
 
 @pytest.mark.unit
+def test_flags_canvas_sends_as_null_are_read_as_unset():
+    """Canvas sends excused as null on ordinary submissions; that's not an error."""
+    groups = [group(assignments=[assignment(omit_from_final_grade=None, grading_type=None,
+                                            submission=submission(excused=None))])]
+    with patch("accounts.canvas_client.requests.get", return_value=response(groups)):
+        try:
+            loaded = list_assignment_groups("fake-token", 7)
+        except CanvasAPIError:
+            pytest.fail("Null flags from Canvas were rejected as unreadable grade data")
+    assert loaded == groups
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize("groups", [
     ["Exams"],
     [group(id="1")],
