@@ -186,11 +186,13 @@ def _readable_enrollment(enrollment):
 
 
 def _readable_grade_course(course):
-    """True when the hidden-totals flag is true, false, or absent, and every enrollment reads."""
+    """True when the hidden-totals and weights flags are true, false, or absent, and every
+    enrollment reads."""
     if not isinstance(course, dict):
         return False
     enrollments = course.get("enrollments", [])
     return (isinstance(course.get("hide_final_grades", False), bool)
+            and isinstance(course.get("apply_assignment_group_weights", False), bool)
             and isinstance(enrollments, list)
             and all(map(_readable_enrollment, enrollments)))
 

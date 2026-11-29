@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% load scores %}
+
+{% block title %}{% if course %}{{ course.name }} grade sandbox{% else %}Grade sandbox{% endif %}{% endblock %}
+
+{% block content %}
+  {% if course %}
+    <p><a class="button-secondary" href="{% url 'course_detail' course.id %}">← Back to course</a></p>
+    <div class="course-header">
+      <h1>{{ course.name }} · Grade sandbox</h1>
+      {% if canvas_grade %}<p class="current-grade">{{ canvas_grade }}</p>{% endif %}
+    </div>
+    <section class="sandbox-summary" aria-label="Sandbox grade">
+      <p class="sandbox-label">Sandbox grade</p>
+      <p id="sandbox-grade" class="sandbox-grade">{{ sandbox_grade }}</p>
+    </section>
+    {% for group in categories %}
+      <section class="sandbox-category" aria-labelledby="category-{{ group.category.id }}">
+        <div class="sandbox-category-header">
+          <h2 id="category-{{ group.category.id }}">{{ group.category.name }}</h2>
+          {% if weighted %}<p class="sandbox-weight">Weight {{ group.category.weight|score }}%</p>{% endif %}
+        </div>
+        {% if group.category.drop_lowest %}
+          <p class="sandbox-note">Canvas drops your lowest {{ group.category.drop_lowest }} here, so your Canvas grade may leave one out.</p>
+        {% endif %}
+        {% if group.category.drop_highest %}
+          <p class="sandbox-note">Canvas drops your highest {{ group.category.drop_highest }} here, so your Canvas grade may leave one out.</p>
+        {% endif %}
+        <ul class="sandbox-assignments">
+          {% for row in group.rows %}
+            <li class="sandbox-assignment{% if row.graded %} is-graded{% endif %}{% if not row.counts %} is-off{% endif %}">
+              <div class="sandbox-assignment-top">
+                <span class="sandbox-name">{{ row.name }}</span>
+                {% if row.graded %}<span class="sandbox-badge is-graded">Graded</span>{% endif %}
+                {% if row.extra_credit %}<span class="sandbox-badge">Extra credit</span>{% endif %}
+                {% if row.status %}<span class="sandbox-badge">{{ row.status }}</span>{% endif %}
+              </div>
+              <div class="sandbox-score">
+                <input type="range" min="0" max="{{ row.max_points }}" step="any" value="{{ row.score }}"
+                       aria-label="Score for {{ row.name }}"{% if row.graded %} disabled{% endif %}>
+                <span class="sandbox-value">{{ row.score|score }} / {{ row.max_points|score }}</span>
+              </div>
+              {% if row.graded %}<p class="sandbox-lock">Locked at your Canvas score</p>{% endif %}
+            </li>
+          {% endfor %}
+        </ul>
+      </section>
+    {% endfor %}
+  {% endif %}
+{% endblock %}
