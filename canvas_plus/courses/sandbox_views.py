@@ -22,18 +22,18 @@ RESULTS_TEMPLATE = "courses/includes/sandbox_results.html"
 
 
 class TriedScoresForm(forms.Form):
-    """The scores I'm trying on unlocked assignments; locked rows have no field."""
+    """The scores I'm trying on editable assignments; locked or excluded rows have no field."""
 
     def __init__(self, data, rows):
         super().__init__(data)
         for row in rows:
-            if not row.graded:
+            if row.editable:
                 self.fields[f"score-{row.assignment_id}"] = forms.FloatField(
                     required=False, min_value=0, max_value=row.max_points)
 
     def tried(self, row):
         """The score to use for a row: the one I'm trying, or where it started."""
-        if row.graded:
+        if not row.editable:
             return row.score
         value = self.cleaned_data.get(f"score-{row.assignment_id}")
         return row.score if value is None else value

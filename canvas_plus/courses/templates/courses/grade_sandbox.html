@@ -55,12 +55,12 @@
                       {% if item.row.graded %}<span class="sandbox-badge is-graded">Graded</span>{% endif %}
                       {% if item.row.extra_credit %}<span class="sandbox-badge">Extra credit</span>{% endif %}
                       {% if item.row.status %}<span class="sandbox-badge">{{ item.row.status }}</span>{% endif %}
-                      {% if not item.row.graded %}{% include "courses/includes/sandbox_changed.html" %}{% endif %}
+                      {% if item.row.editable %}{% include "courses/includes/sandbox_changed.html" %}{% endif %}
                     </div>
                     <div class="sandbox-score">
                       <input type="range" min="0" max="{{ item.row.max_points }}" step="any" value="{{ item.row.score }}"
                              aria-label="Score for {{ item.row.name }}"
-                             {% if item.row.graded %}disabled{% else %}name="score-{{ item.row.assignment_id }}"{% endif %}>
+                             {% if item.row.editable %}name="score-{{ item.row.assignment_id }}"{% else %}disabled{% endif %}>
                       {% include "courses/includes/sandbox_value.html" %}
                     </div>
                     {% if item.row.graded %}<p class="sandbox-lock">Locked at your Canvas score</p>{% endif %}

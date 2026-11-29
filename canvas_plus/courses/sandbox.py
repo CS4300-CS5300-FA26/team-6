@@ -21,6 +21,11 @@ class SandboxRow:  # pylint: disable=too-many-instance-attributes
     graded: bool = False
     status: str = ""
 
+    @property
+    def editable(self):
+        """Whether I can try a score here: not graded yet, and counted toward my grade."""
+        return not self.graded and self.counts
+
 
 @dataclass(frozen=True)
 class SandboxCategory:
@@ -43,19 +48,20 @@ def _starting_row(category, assignment):
     score = submission.get("score")
     if assignment.get("grading_type") == "not_graded" or points is None:
         return None
-    shown = {"category": category, "assignment_id": assignment["id"], "name": assignment["name"]}
-    if not points:  # Canvas counts a score on a 0-point assignment as extra credit
-        if score is None:
-            return None
-        return SandboxRow(score=score, max_points=score, extra_credit=True, graded=True, **shown)
     if submission.get("excused"):
         status = "Excused"
     elif assignment.get("omit_from_final_grade"):
         status = NOT_COUNTED
     else:
         status = ""
+    shown = {"category": category, "assignment_id": assignment["id"], "name": assignment["name"],
+             "counts": not status, "status": status}
+    if not points:  # Canvas counts a score on a 0-point assignment as extra credit
+        if score is None:
+            return None
+        return SandboxRow(score=score, max_points=score, extra_credit=True, graded=True, **shown)
     return SandboxRow(score=points if score is None else score, max_points=points,
-                      counts=not status, graded=score is not None, status=status, **shown)
+                      graded=score is not None, **shown)
 
 
 def starting_sandbox(groups):
