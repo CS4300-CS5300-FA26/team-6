@@ -5,6 +5,7 @@ import inspect
 from io import BytesIO
 from unittest.mock import Mock, patch
 
+import httpx2
 import openai
 import pytest
 from openai.lib._pydantic import to_strict_json_schema
@@ -394,16 +395,24 @@ def refusal_response():
     return Mock(status="completed", output_text="", output=[Mock(type="message", content=[part])])
 
 
+FAKE_REQUEST = httpx2.Request("POST", "https://api.openai.com/v1/responses")
+
+
+def provider_response(status):
+    """A real HTTP response, since newer OpenAI SDKs read its request's headers."""
+    return httpx2.Response(status, request=FAKE_REQUEST)
+
+
 def provider_error(error_class):
     """Build an OpenAI SDK error whose own message echoes the token."""
     message = f"Incorrect API key provided: {FAKE_TOKEN}"
     if error_class is openai.AuthenticationError:
-        return error_class(message, response=Mock(status_code=401, headers={}), body=None)
+        return error_class(message, response=provider_response(401), body=None)
     if error_class is openai.InternalServerError:
-        return error_class(message, response=Mock(status_code=500, headers={}), body=None)
+        return error_class(message, response=provider_response(500), body=None)
     if error_class is openai.BadRequestError:
-        return error_class(message, response=Mock(status_code=400, headers={}), body=None)
-    return error_class(message=message, request=Mock())
+        return error_class(message, response=provider_response(400), body=None)
+    return error_class(message=message, request=FAKE_REQUEST)
 
 
 @pytest.mark.unit
@@ -514,7 +523,7 @@ def status_error(error_class):
     status = {openai.NotFoundError: 404, openai.RateLimitError: 429}[error_class]
     return error_class(
         f"Incorrect API key provided: {FAKE_TOKEN}",
-        response=Mock(status_code=status, headers={}),
+        response=provider_response(status),
         body=None,
     )
 
