@@ -7,8 +7,8 @@ from decimal import ROUND_HALF_UP, Decimal
 class SandboxRow:  # pylint: disable=too-many-instance-attributes
     """One assignment in the sandbox: its category, score, and max points.
 
-    A graded row starts locked at my real Canvas score; status says why a row starts
-    turned off ("Excused", or not counted toward my grade).
+    A graded row starts locked at my real Canvas score, and any row can be locked or
+    unlocked; status says why a row starts turned off ("Excused", or not counted).
     """
 
     category: str
@@ -24,8 +24,8 @@ class SandboxRow:  # pylint: disable=too-many-instance-attributes
 
     @property
     def editable(self):
-        """Whether I can try a score here: not graded yet, and counted toward my grade."""
-        return not self.graded and self.counts
+        """Whether I can try a score here: unlocked, and counted toward my grade."""
+        return not self.locked and self.counts
 
 
 @dataclass(frozen=True)
@@ -60,9 +60,11 @@ def _starting_row(category, assignment):
     if not points:  # Canvas counts a score on a 0-point assignment as extra credit
         if score is None:
             return None
-        return SandboxRow(score=score, max_points=score, extra_credit=True, graded=True, **shown)
-    return SandboxRow(score=points if score is None else score, max_points=points,
-                      graded=score is not None, **shown)
+        return SandboxRow(score=score, max_points=score, extra_credit=True, graded=True,
+                          locked=True, **shown)
+    graded = score is not None
+    return SandboxRow(score=score if graded else points, max_points=points, graded=graded,
+                      locked=graded, **shown)
 
 
 def starting_sandbox(groups):

@@ -18,18 +18,20 @@ from .templatetags.scores import score
 from .views import _current_courses, _load_from_canvas
 
 TEMPLATE = "courses/grade_sandbox.html"
+BODY_TEMPLATE = "courses/includes/sandbox_body.html"
 RESULTS_TEMPLATE = "courses/includes/sandbox_results.html"
+LOCKS = {"lock": True, "unlock": False}
 
 
 class TriedScoresForm(forms.Form):
     """The scores I'm trying on editable assignments; locked or excluded rows have no field."""
 
-    def __init__(self, data, rows):
+    def __init__(self, data, rows, ceilings):
         super().__init__(data)
         for row in rows:
             if row.editable:
                 self.fields[f"score-{row.assignment_id}"] = forms.FloatField(
-                    required=False, min_value=0, max_value=row.max_points)
+                    required=False, min_value=0, max_value=ceilings[row.assignment_id])
 
     def tried(self, row):
         """The score to use for a row: the one I'm trying, or where it started."""
@@ -61,16 +63,39 @@ def _save_sandbox(request, course_id, categories, rows, weighted):
         "weighted": weighted,
         "categories": [asdict(category) for category in categories],
         "rows": [asdict(row) for row in rows],
+        "current": [asdict(row) for row in rows],
     }
 
 
+def _save_current(request, course_id, rows):
+    """Keep my current sandbox, so a click can redraw it with what I've tried."""
+    saved = request.session[_session_key(course_id)]
+    saved["current"] = [asdict(row) for row in rows]
+    request.session[_session_key(course_id)] = saved
+
+
 def _saved_sandbox(request, course_id):
-    """The starting sandbox saved when the page opened, or None if there isn't one."""
+    """The starting and current sandbox saved for this course, or None if there isn't one."""
     saved = request.session.get(_session_key(course_id))
     if saved is None:
         return None
     return ([SandboxCategory(**category) for category in saved["categories"]],
-            [SandboxRow(**row) for row in saved["rows"]], saved["weighted"])
+            [SandboxRow(**row) for row in saved["rows"]],
+            [SandboxRow(**row) for row in saved["current"]], saved["weighted"])
+
+
+def _ceilings(starting_rows):
+    """How high each slider goes: its max, or my real score when Canvas gave me more."""
+    return {row.assignment_id: max(row.max_points, row.score) for row in starting_rows}
+
+
+def _locked(rows, action):
+    """My rows after locking or unlocking one, or None for an action the sandbox can't do."""
+    verb, _, assignment_id = action.partition("-")
+    if verb not in LOCKS or assignment_id not in {str(row.assignment_id) for row in rows}:
+        return None
+    return [replace(row, locked=LOCKS[verb]) if str(row.assignment_id) == assignment_id else row
+            for row in rows]
 
 
 def _total_text(total):
@@ -85,7 +110,9 @@ def _results(categories, starting_rows, rows, weighted):
     grade = sandbox_grade({category.id: category.weight for category in categories},
                           rows, weighted=weighted)
     totals = category_totals(rows)
-    shown = [{"row": row, "changed": row.score != start.score}
+    ceilings = _ceilings(starting_rows)
+    shown = [{"row": row, "changed": row.score != start.score,
+              "ceiling": ceilings[row.assignment_id]}
              for row, start in zip(rows, starting_rows)]
     return {
         "sandbox_grade": "—" if grade is None else f"{score(grade)}%",
@@ -99,16 +126,28 @@ def _results(categories, starting_rows, rows, weighted):
 
 
 def _recalculate(request, course_id):
-    """Recalculate with the scores I'm trying; Canvas isn't asked again."""
+    """Recalculate with the scores I'm trying, after any click; Canvas isn't asked again.
+
+    A slider only updates the grade and labels; a click redraws the whole sandbox.
+    """
     saved = _saved_sandbox(request, course_id)
     if saved is None:
         return HttpResponse(headers={"HX-Redirect": reverse("grade_sandbox", args=[course_id])})
-    categories, rows, weighted = saved
-    form = TriedScoresForm(request.POST, rows)
+    categories, starting_rows, rows, weighted = saved
+    form = TriedScoresForm(request.POST, rows, _ceilings(starting_rows))
     if not form.is_valid():
         return HttpResponseBadRequest("Each score must be a number from 0 to its max points.")
-    tried = [replace(row, score=form.tried(row)) for row in rows]
-    return render(request, RESULTS_TEMPLATE, _results(categories, rows, tried, weighted))
+    rows = [replace(row, score=form.tried(row)) for row in rows]
+    action = request.POST.get("action")
+    if action is not None:
+        rows = _locked(rows, action)
+        if rows is None:
+            return HttpResponseBadRequest("That change isn't possible in this sandbox.")
+    _save_current(request, course_id, rows)
+    context = _results(categories, starting_rows, rows, weighted)
+    if action is None:
+        return render(request, RESULTS_TEMPLATE, context)
+    return render(request, BODY_TEMPLATE, {**context, "course": {"id": course_id}})
 
 
 @_login_required

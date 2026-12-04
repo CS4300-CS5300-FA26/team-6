@@ -35,12 +35,30 @@
                   {% if item.row.editable %}{% include "courses/includes/sandbox_changed.html" %}{% endif %}
                 </div>
                 <div class="sandbox-score">
-                  <input type="range" min="0" max="{{ item.row.max_points }}" step="any" value="{{ item.row.score }}"
+                  <input type="range" min="0" max="{{ item.ceiling|score }}" step="any" value="{{ item.row.score|score }}"
                          aria-label="Score for {{ item.row.name }}"
+                         {% if item.ceiling > item.row.max_points %}list="ticks-{{ item.row.assignment_id }}"{% endif %}
                          {% if item.row.editable %}name="score-{{ item.row.assignment_id }}"{% else %}disabled{% endif %}>
+                  {% if item.ceiling > item.row.max_points %}
+                    {# Canvas gave me more than the max, so the max is marked on the slider #}
+                    <datalist id="ticks-{{ item.row.assignment_id }}"><option value="{{ item.row.max_points|score }}"></option></datalist>
+                  {% endif %}
                   {% include "courses/includes/sandbox_value.html" %}
                 </div>
-                {% if item.row.graded %}<p class="sandbox-lock">Locked at your Canvas score</p>{% endif %}
+                {% if item.row.locked %}
+                  <p class="sandbox-lock">
+                    {% if item.row.graded and not item.changed %}Locked at your Canvas score{% else %}Locked at your score{% endif %}.
+                    Unlock it to try a score.
+                  </p>
+                {% endif %}
+                {% if item.row.counts %}
+                  {# A click sends my current scores too, so the redrawn sandbox keeps them #}
+                  <button type="button" class="button-secondary sandbox-lock-button" name="action"
+                          value="{% if item.row.locked %}unlock{% else %}lock{% endif %}-{{ item.row.assignment_id }}"
+                          hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML">
+                    {% if item.row.locked %}Unlock{% else %}Lock{% endif %}
+                  </button>
+                {% endif %}
               </li>
             {% endfor %}
           </ul>
