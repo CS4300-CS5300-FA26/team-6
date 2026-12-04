@@ -20,6 +20,7 @@ class SandboxRow:  # pylint: disable=too-many-instance-attributes
     name: str = ""
     graded: bool = False
     status: str = ""
+    locked: bool = False
 
     @property
     def editable(self):
