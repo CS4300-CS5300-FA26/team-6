@@ -15,10 +15,8 @@ EXTRA_CREDIT_GROUPS = [{"id": 2, "name": "Homework", "group_weight": 100, "rules
                         "assignments": [canvas_assignment(21, "HW 1", 10, score=12)]}]
 
 
-@pytest.mark.integration
-@patch("courses.views.list_courses", return_value=[CURRENT_COURSE])
-class LockAndUnlockTests(ConnectedStudentTestCase):
-    """I can unlock any assignment to try a score on it, and lock one to keep its score."""
+class AdjustSandboxTestCase(ConnectedStudentTestCase):
+    """A signed-in student's grade sandbox, with Canvas's answers faked."""
 
     def setUp(self):
         super().setUp()
@@ -47,6 +45,12 @@ class LockAndUnlockTests(ConnectedStudentTestCase):
         grade = BeautifulSoup(response.content, "html.parser").find(id="sandbox-grade")
         self.assertIsNotNone(grade, "No sandbox grade in the response")
         return grade.get_text(strip=True)
+
+
+@pytest.mark.integration
+@patch("courses.views.list_courses", return_value=[CURRENT_COURSE])
+class LockAndUnlockTests(AdjustSandboxTestCase):
+    """I can unlock any assignment to try a score on it, and lock one to keep its score."""
 
     def test_locked_assignment_says_to_unlock_it_first(self, _list_courses):
         """A locked graded assignment can't move, says why, and has a button to unlock it."""
@@ -110,3 +114,52 @@ class LockAndUnlockTests(ConnectedStudentTestCase):
         for action in ("unlock-999", "unlock-abc", "explode-11", "unlock"):
             with self.subTest(action=action):
                 self.assertEqual(self.post({"action": action}).status_code, 400)
+
+
+@pytest.mark.integration
+@patch("courses.views.list_courses", return_value=[CURRENT_COURSE])
+class TurnOffTests(AdjustSandboxTestCase):
+    """I can turn assignments off and on, including ones Canvas leaves out."""
+
+    def test_turning_off_one_assignment_ignores_it(self, _list_courses):
+        """A turned-off assignment can't move, and my grade ignores it."""
+        box = self.slider(self.client.get(self.url), "Final").find_parent(
+            class_="sandbox-assignment")
+        button = box.find("button", attrs={"name": "action", "value": "off-12"})
+        self.assertIsNotNone(button, "No Turn off button for the final")
+        self.assertEqual(button.get_text(strip=True), "Turn off")
+        self.assertEqual((button.get("hx-post"), button.get("hx-target")), (self.url, "#sandbox"))
+
+        response = self.post({"score-12": "200", "action": "off-12"})
+
+        final = self.slider(response, "Final")
+        self.assertTrue(final.has_attr("disabled"))
+        self.assertIsNotNone(final.find_parent(class_="sandbox-assignment").find(
+            "button", attrs={"value": "on-12"}), "No Turn on button for the final")
+        # Exams count only the midterm, 86 of 100: 0.86 * 60 + 0.90 * 40 = 87.6
+        self.assertEqual(self.grade(response), "87.6%")
+        self.assertEqual(self.grade(self.post({"score-12": "0"})), "87.6%")
+
+    def test_turning_off_every_assignment_shows_a_dash(self, _list_courses):
+        """With nothing left counting, there's no grade to show."""
+        self.client.get(self.url)
+
+        for assignment_id in (11, 12):
+            self.post({"action": f"off-{assignment_id}"})
+        response = self.post({"action": "off-21"})
+
+        self.assertEqual(self.grade(response), "—")
+
+    def test_assignments_canvas_leaves_out_can_be_turned_on(self, _list_courses):
+        """An excused or not-counted assignment can be turned on and tried at full marks."""
+        self.client.get(self.url)
+
+        response = self.post({"action": "on-22"})
+
+        homework = self.slider(response, "HW 2")
+        self.assertFalse(homework.has_attr("disabled"))
+        self.assertEqual((homework.get("name"), homework["value"]), ("score-22", "20"))
+        # Exams (86 + 200) of 300 and homework (18 + 20) of 40: 57.2 + 0.95 * 40 = 95.2
+        self.assertEqual(self.grade(response), "95.2%")
+        # Adding the reading log's 10 of 10 makes homework 48 of 50: 57.2 + 0.96 * 40 = 95.6
+        self.assertEqual(self.grade(self.post({"action": "on-23"})), "95.6%")
