@@ -53,12 +53,17 @@
                 {% endif %}
                 {% if item.row.counts %}
                   {# A click sends my current scores too, so the redrawn sandbox keeps them #}
-                  <button type="button" class="button-secondary sandbox-lock-button" name="action"
+                  <button type="button" class="button-secondary sandbox-action" name="action"
                           value="{% if item.row.locked %}unlock{% else %}lock{% endif %}-{{ item.row.assignment_id }}"
                           hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML">
                     {% if item.row.locked %}Unlock{% else %}Lock{% endif %}
                   </button>
                 {% endif %}
+                <button type="button" class="button-secondary sandbox-action" name="action"
+                        value="{% if item.row.counts %}off{% else %}on{% endif %}-{{ item.row.assignment_id }}"
+                        hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML">
+                  {% if item.row.counts %}Turn off{% else %}Turn on{% endif %}
+                </button>
               </li>
             {% endfor %}
           </ul>

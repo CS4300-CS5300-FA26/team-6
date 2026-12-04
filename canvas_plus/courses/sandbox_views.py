@@ -20,7 +20,9 @@ from .views import _current_courses, _load_from_canvas
 TEMPLATE = "courses/grade_sandbox.html"
 BODY_TEMPLATE = "courses/includes/sandbox_body.html"
 RESULTS_TEMPLATE = "courses/includes/sandbox_results.html"
-LOCKS = {"lock": True, "unlock": False}
+# What each click changes on one assignment
+ACTIONS = {"lock": {"locked": True}, "unlock": {"locked": False},
+           "off": {"counts": False}, "on": {"counts": True}}
 
 
 class TriedScoresForm(forms.Form):
@@ -89,12 +91,12 @@ def _ceilings(starting_rows):
     return {row.assignment_id: max(row.max_points, row.score) for row in starting_rows}
 
 
-def _locked(rows, action):
-    """My rows after locking or unlocking one, or None for an action the sandbox can't do."""
+def _adjusted(rows, action):
+    """My rows after one click on an assignment, or None for an action the sandbox can't do."""
     verb, _, assignment_id = action.partition("-")
-    if verb not in LOCKS or assignment_id not in {str(row.assignment_id) for row in rows}:
+    if verb not in ACTIONS or assignment_id not in {str(row.assignment_id) for row in rows}:
         return None
-    return [replace(row, locked=LOCKS[verb]) if str(row.assignment_id) == assignment_id else row
+    return [replace(row, **ACTIONS[verb]) if str(row.assignment_id) == assignment_id else row
             for row in rows]
 
 
@@ -140,7 +142,7 @@ def _recalculate(request, course_id):
     rows = [replace(row, score=form.tried(row)) for row in rows]
     action = request.POST.get("action")
     if action is not None:
-        rows = _locked(rows, action)
+        rows = _adjusted(rows, action)
         if rows is None:
             return HttpResponseBadRequest("That change isn't possible in this sandbox.")
     _save_current(request, course_id, rows)
