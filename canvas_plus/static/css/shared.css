@@ -252,3 +252,32 @@ details[open] > summary.button-secondary { margin-bottom: 0.5rem; }
 	.grid-hours { padding-right: 0.25rem; font-size: 0.65rem; }
 	.grid-day legend { font-size: 0.65rem; }
 }
+
+/* Grade sandbox */
+.sandbox-summary { margin: 0 0 1rem; padding: 0.75rem 1rem; border-radius: 6px; background: #17324d; color: #fff; }
+.sandbox-label { margin: 0; font-size: 0.85rem; color: #cbd5d1; }
+.sandbox-grade { margin: 0; font-size: 1.8rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.sandbox-category { margin: 0 0 1rem; border: 1px solid #17324d; border-radius: 6px; overflow: hidden; }
+.sandbox-category-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 0.5rem; padding: 0.5rem 0.75rem; background: #e8eef4; border-bottom: 1px solid #17324d; }
+.sandbox-category-header h2 { margin: 0; font-size: 1.1rem; }
+.sandbox-weight { margin: 0; font-weight: 700; }
+.sandbox-note { margin: 0.75rem 0.75rem 0; padding: 0.4rem 0.6rem; border: 1px solid #cbd5d1; border-radius: 6px;
+  background: #f5f8f6; color: #284b6d; font-size: 0.9rem; }
+.sandbox-assignments { list-style: none; margin: 0; padding: 0.75rem; display: grid; gap: 0.6rem; }
+.sandbox-assignment { padding: 0.5rem 0.75rem; border: 1px solid #cbd5d1; border-radius: 6px; background: #fff; }
+.sandbox-assignment.is-graded { border-color: #284b6d; background: #f6f9fc; }
+.sandbox-assignment.is-off { border-style: dashed; background: #f5f8f6; color: #52615c; }
+.sandbox-assignment.is-off .sandbox-name { text-decoration: line-through; }
+.sandbox-assignment-top { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.sandbox-name { font-weight: 700; }
+.sandbox-badge { padding: 0.05rem 0.4rem; border: 1px solid #17324d; border-radius: 4px; font-size: 0.75rem; }
+.sandbox-badge.is-graded { background: #17324d; color: #fff; }
+.sandbox-score { display: flex; align-items: center; gap: 0.75rem; margin-top: 0.4rem; }
+.sandbox-score input[type="range"] { flex: 1; accent-color: #17324d; }
+.sandbox-score input[type="range"]:disabled { opacity: 0.45; }
+.sandbox-value { min-width: 6rem; text-align: right; font-variant-numeric: tabular-nums; }
+.sandbox-lock { margin: 0.25rem 0 0; font-size: 0.8rem; color: #284b6d; }
+.sandbox-total { margin-left: auto; font-weight: 700; font-variant-numeric: tabular-nums; }
+.sandbox-changed:not(:empty) { padding: 0.05rem 0.4rem; border: 1px solid #9b1c13; border-radius: 4px;
+  color: #9b1c13; font-size: 0.75rem; }

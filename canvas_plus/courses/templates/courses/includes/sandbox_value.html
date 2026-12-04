@@ -1,0 +1,1 @@
+{% load scores %}<span id="value-{{ item.row.assignment_id }}" class="sandbox-value"{% if oob %} hx-swap-oob="true"{% endif %}>{{ item.row.score|score }} / {{ item.row.max_points|score }}</span>

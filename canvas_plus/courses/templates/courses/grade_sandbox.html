@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% load scores static %}
+
+{% block title %}{% if course %}{{ course.name }} grade sandbox{% else %}Grade sandbox{% endif %}{% endblock %}
+
+{% block content %}
+  {% if not_found %}
+    <p><a class="button-secondary" href="{% url 'course_list' %}">← All courses</a></p>
+    <h1>Course not found</h1>
+  {% elif canvas_connection_missing %}
+    <p role="status">Connect Canvas to see your courses. <a href="{% url 'settings' %}">Settings</a>.</p>
+  {% elif canvas_unavailable %}
+    <p role="status">Unable to load your grades. Please try again.</p>
+  {% elif course %}
+    <p><a class="button-secondary" href="{% url 'course_detail' course.id %}">← Back to course</a></p>
+    <div class="course-header">
+      <h1>{{ course.name }} · Grade sandbox</h1>
+      {% if canvas_grade %}<p class="current-grade">{{ canvas_grade }}</p>{% endif %}
+    </div>
+    {% if not_student %}
+      <p role="status">The grade sandbox is only for students in this course.</p>
+    {% elif hidden_total %}
+      <p role="status">{{ hidden_total }}, so the grade sandbox isn't available.</p>
+    {% else %}
+      <script src="{% static 'js/htmx.min.js' %}" defer></script>
+      <section class="sandbox-summary" aria-label="Sandbox grade">
+        <p class="sandbox-label">Sandbox grade</p>
+        {% include "courses/includes/sandbox_grade.html" %}
+      </section>
+      {% if no_assignments %}
+        <p role="status">No assignments in Canvas yet.</p>
+      {% else %}
+        {# Each slider change posts only the tried scores; hx-sync drops a slower, older request. #}
+        <form id="sandbox-form" hx-post="{% url 'grade_sandbox' course.id %}" hx-trigger="input delay:150ms"
+              hx-target="#sandbox-grade" hx-swap="outerHTML" hx-sync="this:replace">
+          {% csrf_token %}
+          {% for group in categories %}
+            <section class="sandbox-category" aria-labelledby="category-{{ group.category.id }}">
+              <div class="sandbox-category-header">
+                <h2 id="category-{{ group.category.id }}">{{ group.category.name }}</h2>
+                {% include "courses/includes/sandbox_total.html" %}
+                {% if weighted %}<p class="sandbox-weight">Weight {{ group.category.weight|score }}%</p>{% endif %}
+              </div>
+              {% if group.category.drop_lowest %}
+                <p class="sandbox-note">Canvas drops your lowest {{ group.category.drop_lowest }} here, so your Canvas grade may leave one out.</p>
+              {% endif %}
+              {% if group.category.drop_highest %}
+                <p class="sandbox-note">Canvas drops your highest {{ group.category.drop_highest }} here, so your Canvas grade may leave one out.</p>
+              {% endif %}
+              <ul class="sandbox-assignments">
+                {% for item in group.rows %}
+                  <li class="sandbox-assignment{% if item.row.graded %} is-graded{% endif %}{% if not item.row.counts %} is-off{% endif %}">
+                    <div class="sandbox-assignment-top">
+                      <span class="sandbox-name">{{ item.row.name }}</span>
+                      {% if item.row.graded %}<span class="sandbox-badge is-graded">Graded</span>{% endif %}
+                      {% if item.row.extra_credit %}<span class="sandbox-badge">Extra credit</span>{% endif %}
+                      {% if item.row.status %}<span class="sandbox-badge">{{ item.row.status }}</span>{% endif %}
+                      {% if item.row.editable %}{% include "courses/includes/sandbox_changed.html" %}{% endif %}
+                    </div>
+                    <div class="sandbox-score">
+                      <input type="range" min="0" max="{{ item.row.max_points }}" step="any" value="{{ item.row.score }}"
+                             aria-label="Score for {{ item.row.name }}"
+                             {% if item.row.editable %}name="score-{{ item.row.assignment_id }}"{% else %}disabled{% endif %}>
+                      {% include "courses/includes/sandbox_value.html" %}
+                    </div>
+                    {% if item.row.graded %}<p class="sandbox-lock">Locked at your Canvas score</p>{% endif %}
+                  </li>
+                {% endfor %}
+              </ul>
+            </section>
+          {% endfor %}
+        </form>
+      {% endif %}
+    {% endif %}
+  {% endif %}
+{% endblock %}

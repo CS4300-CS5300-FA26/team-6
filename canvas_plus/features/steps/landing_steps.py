@@ -2,6 +2,7 @@
 # The step sentence in each decorator documents the function, so no docstrings.
 # pylint: disable=not-callable,missing-function-docstring,no-member
 from datetime import timedelta
+from html import unescape
 
 from behave import given, when, then
 from django.contrib.auth import get_user_model
@@ -16,7 +17,8 @@ PASSWORD = "Correct-Pass-123"
 
 
 def page(context):
-    return context.response.content.decode()
+    # Unescaped so a step can quote text as shown, like "isn't" (Django writes isn&#x27;t).
+    return unescape(context.response.content.decode())
 
 
 # Scenario 1: Logged-out visitor sees the landing page

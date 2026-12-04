@@ -19,6 +19,9 @@ MAX_FILE_REDIRECTS = 5
 # Where Canvas sends file downloads (traced from UCCS Canvas): user content, then
 # Instructure's file service and its CDN. Any other redirect target is refused.
 FILE_STORAGE_DOMAINS = ("canvas-user-content.com", "inscloudgate.net")
+# Sanity limits for grade data; room for extra credit (12/10) but nothing absurd.
+MAX_ASSIGNMENT_POINTS = 10_000
+MAX_GROUP_WEIGHT = 1000
 
 class CanvasAPIError(Exception):
     """Canvas could not provide a usable response; credentials may still be valid."""
@@ -183,11 +186,13 @@ def _readable_enrollment(enrollment):
 
 
 def _readable_grade_course(course):
-    """True when the hidden-totals flag is true, false, or absent, and every enrollment reads."""
+    """True when the hidden-totals and weights flags are true, false, or absent, and every
+    enrollment reads."""
     if not isinstance(course, dict):
         return False
     enrollments = course.get("enrollments", [])
     return (isinstance(course.get("hide_final_grades", False), bool)
+            and isinstance(course.get("apply_assignment_group_weights", False), bool)
             and isinstance(enrollments, list)
             and all(map(_readable_enrollment, enrollments)))
 
@@ -205,6 +210,101 @@ def get_course_grade(token, course_id, session=None):
     if not _readable_grade_course(course):
         raise CanvasAPIError("Canvas returned unexpected grade data. Please try again.")
     return course
+
+
+def _readable_number(value, highest):
+    """True for a real number from 0 to highest (not True or False).
+
+    The range check also rejects NaN, infinity, and integers too large to convert.
+    """
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= highest
+
+
+def _optional(value, kind):
+    """True when a field is absent or null, or has the expected type.
+
+    Canvas sends unset flags as null (an ordinary submission's "excused" is null).
+    """
+    return value is None or isinstance(value, kind)
+
+
+def _readable_id(value):
+    """True for a Canvas id: a whole number, not True or False."""
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _readable_submission(submission):
+    """True when my submission is absent, or has a readable score and excused flag."""
+    if submission is None:
+        return True
+    if not isinstance(submission, dict):
+        return False
+    score = submission.get("score")
+    return ((score is None or _readable_number(score, MAX_ASSIGNMENT_POINTS))
+            and _optional(submission.get("excused"), bool))
+
+
+def _readable_assignment(assignment):
+    """True when an assignment's id, name, points, flags, and my submission all read."""
+    if not isinstance(assignment, dict):
+        return False
+    points = assignment.get("points_possible")
+    return (_readable_id(assignment.get("id"))
+            and isinstance(assignment.get("name"), str)
+            and (points is None or _readable_number(points, MAX_ASSIGNMENT_POINTS))
+            and _optional(assignment.get("omit_from_final_grade"), bool)
+            and _optional(assignment.get("grading_type"), str)
+            and _readable_submission(assignment.get("submission")))
+
+
+def _readable_rules(rules):
+    """True when drop rules are absent, or each drop count is a whole number."""
+    if rules is None:
+        return True
+    return isinstance(rules, dict) and all(
+        _readable_id(rules[key]) and _readable_number(rules[key], MAX_GROUP_WEIGHT)
+        for key in ("drop_lowest", "drop_highest") if key in rules
+    )
+
+
+def _readable_group(group):
+    """True when a category's id, name, weight, rules, and every assignment read."""
+    if not isinstance(group, dict):
+        return False
+    weight = group.get("group_weight")
+    assignments = group.get("assignments", [])
+    return (_readable_id(group.get("id"))
+            and isinstance(group.get("name"), str)
+            and (weight is None or _readable_number(weight, MAX_GROUP_WEIGHT))
+            and _readable_rules(group.get("rules"))
+            and isinstance(assignments, list)
+            and all(map(_readable_assignment, assignments)))
+
+
+@sensitive_variables("token")
+def list_assignment_groups(token, course_id, session=None):
+    """Return a course's grade categories with their assignments and my submissions."""
+    base_url = canvas_base_url()
+    next_url = f"{base_url}/api/v1/courses/{course_id}/assignment_groups"
+    params = {"include[]": ["assignments", "submission"], "per_page": 100}
+    visited = set()
+    groups = []
+    while next_url:
+        _validate_pagination_url(next_url, base_url, visited)
+        visited.add(next_url)
+        page, next_url = _fetch_page(
+            next_url,
+            token,
+            params,
+            "Canvas could not load your grades. Please try again.",
+            "Canvas returned unexpected grade data. Please try again.",
+            session,
+        )
+        if not all(map(_readable_group, page)):
+            raise CanvasAPIError("Canvas returned unexpected grade data. Please try again.")
+        groups.extend(page)
+        params = None
+    return groups
 
 
 @sensitive_variables("token")
