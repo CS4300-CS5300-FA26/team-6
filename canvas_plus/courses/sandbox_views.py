@@ -10,7 +10,8 @@ from django.shortcuts import render
 from django.urls import reverse
 from django.views.decorators.debug import sensitive_variables
 
-from accounts.canvas_client import get_course_grade, list_assignment_groups
+from accounts.canvas_client import (MAX_ASSIGNMENT_POINTS, get_course_grade,
+                                    list_assignment_groups)
 from .grades import current_grade
 from .sandbox import (SandboxCategory, SandboxRow, category_totals, sandbox_grade,
                       starting_sandbox)
@@ -86,18 +87,37 @@ def _saved_sandbox(request, course_id):
             [SandboxRow(**row) for row in saved["current"]], saved["weighted"])
 
 
-def _ceilings(starting_rows):
-    """How high each slider goes: its max, or my real score when Canvas gave me more."""
-    return {row.assignment_id: max(row.max_points, row.score) for row in starting_rows}
+def _ceilings(starting_rows, rows):
+    """How high each slider goes: its max, or my real Canvas score when that's more."""
+    canvas_scores = {row.assignment_id: row.score for row in starting_rows if row.graded}
+    return {row.assignment_id: max(row.max_points, canvas_scores.get(row.assignment_id, 0))
+            for row in rows}
 
 
-def _adjusted(rows, action):
+def _max_changes(row, value):
+    """A new max for an unlocked assignment, dropping my score to it if needed, or None."""
+    try:
+        new_max = forms.FloatField(min_value=0, max_value=MAX_ASSIGNMENT_POINTS).clean(value)
+    except forms.ValidationError:
+        return None
+    if not row.editable or not new_max:
+        return None
+    return {"max_points": new_max, "score": min(row.score, new_max)}
+
+
+def _adjusted(rows, action, data):
     """My rows after one click on an assignment, or None for an action the sandbox can't do."""
     verb, _, assignment_id = action.partition("-")
-    if verb not in ACTIONS or assignment_id not in {str(row.assignment_id) for row in rows}:
+    clicked = next((row for row in rows if str(row.assignment_id) == assignment_id), None)
+    if clicked is None:
         return None
-    return [replace(row, **ACTIONS[verb]) if str(row.assignment_id) == assignment_id else row
-            for row in rows]
+    if verb == "max":
+        changes = _max_changes(clicked, data.get(f"max-{assignment_id}"))
+    else:
+        changes = ACTIONS.get(verb)
+    if changes is None:
+        return None
+    return [replace(row, **changes) if row is clicked else row for row in rows]
 
 
 def _total_text(total):
@@ -112,7 +132,7 @@ def _results(categories, starting_rows, rows, weighted):
     grade = sandbox_grade({category.id: category.weight for category in categories},
                           rows, weighted=weighted)
     totals = category_totals(rows)
-    ceilings = _ceilings(starting_rows)
+    ceilings = _ceilings(starting_rows, rows)
     shown = [{"row": row, "changed": row.score != start.score,
               "ceiling": ceilings[row.assignment_id]}
              for row, start in zip(rows, starting_rows)]
@@ -136,13 +156,13 @@ def _recalculate(request, course_id):
     if saved is None:
         return HttpResponse(headers={"HX-Redirect": reverse("grade_sandbox", args=[course_id])})
     categories, starting_rows, rows, weighted = saved
-    form = TriedScoresForm(request.POST, rows, _ceilings(starting_rows))
+    form = TriedScoresForm(request.POST, rows, _ceilings(starting_rows, rows))
     if not form.is_valid():
         return HttpResponseBadRequest("Each score must be a number from 0 to its max points.")
     rows = [replace(row, score=form.tried(row)) for row in rows]
     action = request.POST.get("action")
     if action is not None:
-        rows = _adjusted(rows, action)
+        rows = _adjusted(rows, action, request.POST)
         if rows is None:
             return HttpResponseBadRequest("That change isn't possible in this sandbox.")
     _save_current(request, course_id, rows)

@@ -45,6 +45,15 @@
                   {% endif %}
                   {% include "courses/includes/sandbox_value.html" %}
                 </div>
+                {% if item.row.editable %}
+                  {# Leaving the box sends my current scores and the new max, then redraws the sandbox #}
+                  <label class="sandbox-max">Max points
+                    <input type="number" min="0" max="10000" step="any" name="max-{{ item.row.assignment_id }}"
+                           value="{{ item.row.max_points|score }}" aria-label="Max points for {{ item.row.name }}"
+                           hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML"
+                           hx-trigger="change" hx-vals='{"action": "max-{{ item.row.assignment_id }}"}'>
+                  </label>
+                {% endif %}
                 {% if item.row.locked %}
                   <p class="sandbox-lock">
                     {% if item.row.graded and not item.changed %}Locked at your Canvas score{% else %}Locked at your score{% endif %}.
