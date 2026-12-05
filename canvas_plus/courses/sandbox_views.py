@@ -96,7 +96,9 @@ def _save_current(request, course_id, rows):
 def _saved_sandbox(request, course_id):
     """The starting and current sandbox saved for this course, or None if there isn't one."""
     saved = request.session.get(_session_key(course_id))
-    if saved is None:
+    # A sandbox saved before adjustments has no current copy and no locks; reading
+    # it would unlock graded scores, so it starts over from Canvas instead.
+    if saved is None or "current" not in saved:
         return None
     return ([SandboxCategory(**category) for category in saved["categories"]],
             [SandboxRow(**row) for row in saved["rows"]],
