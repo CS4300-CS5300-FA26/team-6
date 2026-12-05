@@ -60,6 +60,9 @@
                            hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML"
                            hx-trigger="change" hx-vals='{"action": "max-{{ item.row.assignment_id }}"}'>
                   </label>
+                  {% if max_problem.assignment_id == item.row.assignment_id %}
+                    <p role="alert" class="sandbox-problem">{{ max_problem.message }}</p>
+                  {% endif %}
                 {% endif %}
                 {% if item.row.locked %}
                   <p class="sandbox-lock">
@@ -92,9 +95,17 @@
           {% if not limit_reached %}
             <fieldset class="sandbox-add">
               <legend>Add a made-up assignment to {{ group.category.name }}</legend>
-              <label>Name <input type="text" name="new-{{ group.category.id }}-name" maxlength="80"></label>
-              <label>Points <input type="number" name="new-{{ group.category.id }}-points" min="0" max="10000" step="any"></label>
-              <label><input type="checkbox" name="new-{{ group.category.id }}-extra_credit"> Extra credit</label>
+              {# A refused add keeps what I typed here, so I only fix what's wrong #}
+              {% if add_problem.category == group.category.id %}{% with typed=add_problem %}
+                {% for message in typed.messages %}<p role="alert" class="sandbox-problem">{{ message }}</p>{% endfor %}
+                <label>Name <input type="text" name="new-{{ group.category.id }}-name" maxlength="80" value="{{ typed.name }}"></label>
+                <label>Points <input type="number" name="new-{{ group.category.id }}-points" min="0" max="10000" step="any" value="{{ typed.points }}"></label>
+                <label><input type="checkbox" name="new-{{ group.category.id }}-extra_credit"{% if typed.extra_credit %} checked{% endif %}> Extra credit</label>
+              {% endwith %}{% else %}
+                <label>Name <input type="text" name="new-{{ group.category.id }}-name" maxlength="80"></label>
+                <label>Points <input type="number" name="new-{{ group.category.id }}-points" min="0" max="10000" step="any"></label>
+                <label><input type="checkbox" name="new-{{ group.category.id }}-extra_credit"> Extra credit</label>
+              {% endif %}
               <button type="button" class="button-secondary sandbox-action" name="action" value="add-{{ group.category.id }}"
                       hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML">
                 Add

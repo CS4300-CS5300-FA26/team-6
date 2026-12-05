@@ -1,4 +1,6 @@
 """The grade sandbox page: try scores on my assignments and watch my grade change."""
+import re
+import unicodedata
 from dataclasses import asdict, replace
 from functools import wraps
 
@@ -25,21 +27,65 @@ RESULTS_TEMPLATE = "courses/includes/sandbox_results.html"
 ACTIONS = {"lock": {"locked": True}, "unlock": {"locked": False},
            "off": {"counts": False}, "on": {"counts": True}}
 MAX_MADE_UP = 25
+MAX_PROBLEM = "Max points must be a number more than 0 and up to 10,000."
+NAME_PROBLEM = "Give it a name of 1 to 80 characters."
+POINTS_PROBLEM = "Points must be a number more than 0 and up to 10,000."
+# Digits with an optional decimal point, like 25, 7.5, or .5. Python's float() also takes
+# 1_000, 1e3, and other scripts' digits, which nobody types as points.
+PLAIN_NUMBER = re.compile(r"[0-9]+(\.[0-9]*)?|\.[0-9]+")
+
+
+def _has_control_characters(text):
+    return any(unicodedata.category(character) == "Cc" for character in text)
+
+
+class PointsField(forms.FloatField):
+    """Points typed as a plain number more than 0 and up to 10,000.
+
+    0 isn't allowed, since Canvas counts a score on a 0-point assignment as extra credit.
+    """
+
+    def __init__(self):
+        super().__init__(max_value=MAX_ASSIGNMENT_POINTS)
+
+    def to_python(self, value):
+        text = str(value or "").strip()
+        if text and not PLAIN_NUMBER.fullmatch(text):
+            raise forms.ValidationError(self.error_messages["invalid"], code="invalid")
+        return super().to_python(text)
+
+    def validate(self, value):
+        super().validate(value)
+        if value <= 0:
+            raise forms.ValidationError("Points must be more than 0.", code="min_value")
 
 
 class MadeUpForm(forms.Form):
     """A made-up assignment to add to one category; its prefix names the category."""
 
     name = forms.CharField(max_length=80)
-    points = forms.FloatField(min_value=0, max_value=MAX_ASSIGNMENT_POINTS)
+    points = PointsField()
     extra_credit = forms.BooleanField(required=False)
 
-    def clean_points(self):
-        """Points must be more than 0, as Canvas treats a 0-point assignment differently."""
-        points = self.cleaned_data["points"]
-        if not points:
-            raise forms.ValidationError("Points must be more than 0.")
-        return points
+    def clean_name(self):
+        """No hidden control characters, which would show oddly or not at all."""
+        name = self.cleaned_data["name"]
+        if _has_control_characters(name):
+            raise forms.ValidationError("Names can't have control characters.")
+        return name
+
+    def problems(self):
+        """What's wrong, in the order the boxes appear."""
+        return [problem for field, problem in (("name", NAME_PROBLEM), ("points", POINTS_PROBLEM))
+                if field in self.errors]
+
+
+class Refused(Exception):
+    """A change I typed that can't be made, with what to show me about it."""
+
+    def __init__(self, shown):
+        super().__init__(shown)
+        self.shown = shown
 
 
 class TriedScoresForm(forms.Form):
@@ -113,13 +159,17 @@ def _ceilings(starting_rows, rows):
 
 
 def _max_changes(row, value):
-    """A new max for an unlocked assignment, dropping my score to it if needed, or None."""
+    """A new max for an unlocked assignment, dropping my score to it if needed.
+
+    None when the assignment can't be changed; Refused when the max I typed isn't valid.
+    """
+    if not row.editable:
+        return None
     try:
-        new_max = forms.FloatField(min_value=0, max_value=MAX_ASSIGNMENT_POINTS).clean(value)
-    except forms.ValidationError:
-        return None
-    if not row.editable or not new_max:
-        return None
+        new_max = PointsField().clean(value)
+    except forms.ValidationError as error:
+        raise Refused({"max_problem": {"assignment_id": row.assignment_id,
+                                       "message": MAX_PROBLEM}}) from error
     return {"max_points": new_max, "score": min(row.score, new_max)}
 
 
@@ -128,11 +178,22 @@ def _made_up_count(rows):
 
 
 def _with_made_up(categories, rows, category_id, data):
-    """My rows with a made-up assignment added at full marks, or None if it can't be."""
-    form = MadeUpForm(data, prefix=f"new-{category_id}")
+    """My rows with a made-up assignment added at full marks.
+
+    None for an unknown category or past the limit, which the page never offers;
+    Refused when what I typed isn't valid, keeping it in the boxes to fix.
+    """
     if (category_id not in {category.id for category in categories}
-            or _made_up_count(rows) >= MAX_MADE_UP or not form.is_valid()):
+            or _made_up_count(rows) >= MAX_MADE_UP):
         return None
+    form = MadeUpForm(data, prefix=f"new-{category_id}")
+    if not form.is_valid():
+        typed_name = form["name"].value() or ""
+        raise Refused({"add_problem": {
+            "category": category_id, "messages": form.problems(),
+            "name": "".join(c for c in typed_name if unicodedata.category(c) != "Cc"),
+            "points": form["points"].value() or "", "extra_credit": form["extra_credit"].value(),
+        }})
     number = 1 + max((int(row.assignment_id.removeprefix("made-up-"))
                       for row in rows if row.made_up), default=0)
     points = form.cleaned_data["points"]
@@ -214,15 +275,20 @@ def _recalculate(request, course_id):
         return HttpResponseBadRequest("Each score must be a number from 0 to its max points.")
     rows = [replace(row, score=form.tried(row)) for row in rows]
     action = request.POST.get("action")
+    shown = {}
     if action is not None:
-        rows = _adjusted(categories, starting_rows, rows, action, request.POST)
+        try:
+            rows = _adjusted(categories, starting_rows, rows, action, request.POST)
+        except Refused as refused:
+            # Redrawn with the reason, like a Django form shown again; htmx skips a 400's body
+            shown = refused.shown
         if rows is None:
             return HttpResponseBadRequest("That change isn't possible in this sandbox.")
     _save_current(request, course_id, rows)
     context = _results(categories, starting_rows, rows, weighted)
     if action is None:
         return render(request, RESULTS_TEMPLATE, context)
-    return render(request, BODY_TEMPLATE, {**context, "course": {"id": course_id}})
+    return render(request, BODY_TEMPLATE, {**context, **shown, "course": {"id": course_id}})
 
 
 @_login_required

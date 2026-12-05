@@ -291,3 +291,4 @@ details[open] > summary.button-secondary { margin-bottom: 0.5rem; }
 .sandbox-add input[type="text"] { width: 12rem; }
 .sandbox-add input[type="number"] { width: 6rem; }
 .sandbox-add .sandbox-action { margin: 0; }
+.sandbox-problem { flex-basis: 100%; margin: 0.25rem 0 0; color: #9b1c13; font-size: 0.8rem; font-weight: 700; }
