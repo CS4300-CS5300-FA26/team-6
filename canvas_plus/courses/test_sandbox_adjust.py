@@ -479,3 +479,28 @@ class SliderTests(AdjustSandboxTestCase):
 
         self.assertEqual(self.grade(response), "73.2%")
         self.assertEqual(self.client.session["grade-sandbox:1"]["current"], kept)
+
+
+@pytest.mark.integration
+@patch("courses.views.list_courses", return_value=[CURRENT_COURSE])
+class ButtonLabelTests(AdjustSandboxTestCase):
+    """A screen reader hears which assignment each button is for, not just "Lock"."""
+
+    def labels(self, response):
+        """Each action button's spoken name, by the action it sends."""
+        page = BeautifulSoup(response.content, "html.parser")
+        return {button["value"]: button.get("aria-label")
+                for button in page.find_all("button", attrs={"name": "action"})}
+
+    def test_each_button_names_its_assignment(self, _list_courses):
+        """Lock, Turn off, Reset, Delete, and Add each say which assignment or category."""
+        labels = self.labels(self.client.get(self.url))
+        added = self.labels(self.post({"new-1-name": "Final project", "new-1-points": "100",
+                                       "action": "add-1"}))
+
+        self.assertEqual(
+            [labels.get(value) for value in ("unlock-11", "lock-12", "off-12", "on-22",
+                                              "reset-12", "add-1")],
+            ["Unlock Midterm", "Lock Final", "Turn off Final", "Turn on HW 2", "Reset Final",
+             "Add a made-up assignment to Exams"])
+        self.assertEqual(added.get("delete-made-up-1"), "Delete Final project")
