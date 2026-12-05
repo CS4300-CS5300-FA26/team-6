@@ -289,3 +289,59 @@ class MadeUpAssignmentTests(AdjustSandboxTestCase):
             with self.subTest(name=name, points=points):
                 self.assertEqual(self.add(1, name, points).status_code, 400)
         self.assertEqual(self.add(999, "Project", "10").status_code, 400, "No such category")
+
+
+@pytest.mark.integration
+@patch("courses.views.list_courses", return_value=[CURRENT_COURSE])
+class ResetTests(AdjustSandboxTestCase):
+    """I can put one assignment, or the whole sandbox, back to what Canvas has."""
+
+    def reset_button(self, response, value):
+        """The reset button that sends this action, wired to redraw the sandbox."""
+        page = BeautifulSoup(response.content, "html.parser")
+        button = page.find("button", attrs={"name": "action", "value": value})
+        self.assertIsNotNone(button, f"No {value} button")
+        self.assertEqual((button.get("hx-post"), button.get("hx-target")), (self.url, "#sandbox"))
+        return button
+
+    def test_resetting_one_assignment_puts_back_what_canvas_has(self, _list_courses):
+        """Resetting the final undoes its new max and score, and leaves the midterm alone."""
+        self.assertEqual(self.reset_button(self.client.get(self.url), "reset-12")
+                         .get_text(strip=True), "Reset")
+        self.post({"action": "unlock-11"})
+        self.post({"score-11": "50", "score-12": "200", "max-12": "150", "action": "max-12"})
+
+        response = self.post({"score-11": "50", "score-12": "150", "action": "reset-12"})
+
+        final, midterm = self.slider(response, "Final"), self.slider(response, "Midterm")
+        self.assertEqual((final["value"], final["max"]), ("200", "200"))
+        self.assertEqual((midterm["value"], midterm.has_attr("disabled")), ("50", False))
+        # Exams (50 + 200) of 300 and homework 18 of 20: 0.8333 * 60 + 0.90 * 40 = 86
+        self.assertEqual(self.grade(response), "86%")
+        midterm = self.slider(self.post({"score-11": "50", "action": "reset-11"}), "Midterm")
+        self.assertEqual((midterm["value"], midterm.has_attr("disabled")), ("86", True))
+
+    def test_resetting_the_sandbox_puts_back_everything(self, _list_courses):
+        """Every change goes, made-up assignments included, and my grade is back to the start."""
+        self.reset_button(self.client.get(self.url), "reset-all")
+        self.post({"action": "off-12"})
+        self.post({"action": "unlock-11"})
+        self.post({"new-1-name": "Final project", "new-1-points": "100", "action": "add-1"})
+
+        response = self.post({"score-11": "0", "action": "reset-all"})
+
+        final, midterm = self.slider(response, "Final"), self.slider(response, "Midterm")
+        self.assertFalse(final.has_attr("disabled"))
+        self.assertEqual((midterm["value"], midterm.has_attr("disabled")), ("86", True))
+        page = BeautifulSoup(response.content, "html.parser")
+        self.assertIsNone(page.find("input", attrs={"aria-label": "Score for Final project"}))
+        self.assertEqual(self.grade(response), "93.2%")
+
+    def test_only_canvas_assignments_can_be_reset(self, _list_courses):
+        """A made-up assignment is deleted, not reset, and an unknown one can't be reset."""
+        self.client.get(self.url)
+        self.post({"new-1-name": "Final project", "new-1-points": "100", "action": "add-1"})
+
+        self.assertEqual(self.post({"action": "reset-12"}).status_code, 200)
+        self.assertEqual(self.post({"action": "reset-made-up-1"}).status_code, 400)
+        self.assertEqual(self.post({"action": "reset-999"}).status_code, 400)
