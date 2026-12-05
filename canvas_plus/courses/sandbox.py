@@ -9,6 +9,7 @@ class SandboxRow:  # pylint: disable=too-many-instance-attributes
 
     A graded row starts locked at my real Canvas score, and any row can be locked or
     unlocked; status says why a row starts turned off ("Excused", or not counted).
+    A made-up row is one I added, with an id like "made-up-1" instead of Canvas's.
     """
 
     category: str
@@ -16,11 +17,12 @@ class SandboxRow:  # pylint: disable=too-many-instance-attributes
     max_points: float
     counts: bool = True
     extra_credit: bool = False
-    assignment_id: int | None = None
+    assignment_id: int | str | None = None
     name: str = ""
     graded: bool = False
     status: str = ""
     locked: bool = False
+    made_up: bool = False
 
     @property
     def editable(self):

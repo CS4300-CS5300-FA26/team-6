@@ -7,6 +7,7 @@
   {% if no_assignments %}
     <p role="status">No assignments in Canvas yet.</p>
   {% else %}
+    {% if limit_reached %}<p role="status" class="sandbox-note">The limit is 25 made-up assignments.</p>{% endif %}
     {# Each slider change posts only the tried scores; hx-sync drops a slower, older request. #}
     <form id="sandbox-form" hx-post="{% url 'grade_sandbox' course.id %}" hx-trigger="input delay:150ms"
           hx-target="#sandbox-grade" hx-swap="outerHTML" hx-sync="this:replace">
@@ -32,6 +33,7 @@
                   {% if item.row.graded %}<span class="sandbox-badge is-graded">Graded</span>{% endif %}
                   {% if item.row.extra_credit %}<span class="sandbox-badge">Extra credit</span>{% endif %}
                   {% if item.row.status %}<span class="sandbox-badge">{{ item.row.status }}</span>{% endif %}
+                  {% if item.row.made_up %}<span class="sandbox-badge">Made up</span>{% endif %}
                   {% if item.row.editable %}{% include "courses/includes/sandbox_changed.html" %}{% endif %}
                 </div>
                 <div class="sandbox-score">
@@ -73,9 +75,28 @@
                         hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML">
                   {% if item.row.counts %}Turn off{% else %}Turn on{% endif %}
                 </button>
+                {% if item.row.made_up %}
+                  <button type="button" class="button-secondary sandbox-action" name="action"
+                          value="delete-{{ item.row.assignment_id }}"
+                          hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML">
+                    Delete
+                  </button>
+                {% endif %}
               </li>
             {% endfor %}
           </ul>
+          {% if not limit_reached %}
+            <fieldset class="sandbox-add">
+              <legend>Add a made-up assignment to {{ group.category.name }}</legend>
+              <label>Name <input type="text" name="new-{{ group.category.id }}-name" maxlength="80"></label>
+              <label>Points <input type="number" name="new-{{ group.category.id }}-points" min="0" max="10000" step="any"></label>
+              <label><input type="checkbox" name="new-{{ group.category.id }}-extra_credit"> Extra credit</label>
+              <button type="button" class="button-secondary sandbox-action" name="action" value="add-{{ group.category.id }}"
+                      hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML">
+                Add
+              </button>
+            </fieldset>
+          {% endif %}
         </section>
       {% endfor %}
     </form>

@@ -24,6 +24,22 @@ RESULTS_TEMPLATE = "courses/includes/sandbox_results.html"
 # What each click changes on one assignment
 ACTIONS = {"lock": {"locked": True}, "unlock": {"locked": False},
            "off": {"counts": False}, "on": {"counts": True}}
+MAX_MADE_UP = 25
+
+
+class MadeUpForm(forms.Form):
+    """A made-up assignment to add to one category; its prefix names the category."""
+
+    name = forms.CharField(max_length=80)
+    points = forms.FloatField(min_value=0, max_value=MAX_ASSIGNMENT_POINTS)
+    extra_credit = forms.BooleanField(required=False)
+
+    def clean_points(self):
+        """Points must be more than 0, as Canvas treats a 0-point assignment differently."""
+        points = self.cleaned_data["points"]
+        if not points:
+            raise forms.ValidationError("Points must be more than 0.")
+        return points
 
 
 class TriedScoresForm(forms.Form):
@@ -105,14 +121,36 @@ def _max_changes(row, value):
     return {"max_points": new_max, "score": min(row.score, new_max)}
 
 
-def _adjusted(rows, action, data):
-    """My rows after one click on an assignment, or None for an action the sandbox can't do."""
-    verb, _, assignment_id = action.partition("-")
-    clicked = next((row for row in rows if str(row.assignment_id) == assignment_id), None)
+def _made_up_count(rows):
+    return sum(row.made_up for row in rows)
+
+
+def _with_made_up(categories, rows, category_id, data):
+    """My rows with a made-up assignment added at full marks, or None if it can't be."""
+    form = MadeUpForm(data, prefix=f"new-{category_id}")
+    if (category_id not in {category.id for category in categories}
+            or _made_up_count(rows) >= MAX_MADE_UP or not form.is_valid()):
+        return None
+    number = 1 + max((int(row.assignment_id.removeprefix("made-up-"))
+                      for row in rows if row.made_up), default=0)
+    points = form.cleaned_data["points"]
+    return [*rows, SandboxRow(category_id, points, points, made_up=True,
+                              extra_credit=form.cleaned_data["extra_credit"],
+                              assignment_id=f"made-up-{number}", name=form.cleaned_data["name"])]
+
+
+def _adjusted(categories, rows, action, data):
+    """My rows after one click, or None for an action the sandbox can't do."""
+    verb, _, target = action.partition("-")
+    if verb == "add":
+        return _with_made_up(categories, rows, target, data)
+    clicked = next((row for row in rows if str(row.assignment_id) == target), None)
     if clicked is None:
         return None
+    if verb == "delete":
+        return [row for row in rows if row is not clicked] if clicked.made_up else None
     if verb == "max":
-        changes = _max_changes(clicked, data.get(f"max-{assignment_id}"))
+        changes = _max_changes(clicked, data.get(f"max-{target}"))
     else:
         changes = ACTIONS.get(verb)
     if changes is None:
@@ -133,12 +171,14 @@ def _results(categories, starting_rows, rows, weighted):
                           rows, weighted=weighted)
     totals = category_totals(rows)
     ceilings = _ceilings(starting_rows, rows)
-    shown = [{"row": row, "changed": row.score != start.score,
-              "ceiling": ceilings[row.assignment_id]}
-             for row, start in zip(rows, starting_rows)]
+    starting_scores = {row.assignment_id: row.score for row in starting_rows}
+    shown = [{"row": row, "ceiling": ceilings[row.assignment_id],
+              "changed": not row.made_up and row.score != starting_scores[row.assignment_id]}
+             for row in rows]
     return {
         "sandbox_grade": "—" if grade is None else f"{score(grade)}%",
         "weighted": weighted,
+        "limit_reached": _made_up_count(rows) >= MAX_MADE_UP,
         "categories": [
             {"category": category, "total": _total_text(totals.get(category.id)),
              "rows": [item for item in shown if item["row"].category == category.id]}
@@ -162,7 +202,7 @@ def _recalculate(request, course_id):
     rows = [replace(row, score=form.tried(row)) for row in rows]
     action = request.POST.get("action")
     if action is not None:
-        rows = _adjusted(rows, action, request.POST)
+        rows = _adjusted(categories, rows, action, request.POST)
         if rows is None:
             return HttpResponseBadRequest("That change isn't possible in this sandbox.")
     _save_current(request, course_id, rows)
