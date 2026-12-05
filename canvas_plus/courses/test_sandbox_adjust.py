@@ -10,6 +10,20 @@ from django.urls import reverse
 from courses.test_sandbox_views import CANVAS_GRADE, GROUPS, canvas_assignment
 from courses.tests import CURRENT_COURSE, ConnectedStudentTestCase
 
+MAX_PROBLEM = "Max points must be a number more than 0 and up to 10,000."
+NAME_PROBLEM = "Give it a name of 1 to 80 characters."
+POINTS_PROBLEM = "Points must be a number more than 0 and up to 10,000."
+# Typed into a points or max box: blank, letters, commas, Python-only number forms,
+# other scripts' digits, and numbers out of range
+NOT_PLAIN_NUMBERS_IN_RANGE = ("", " ", "k", "1,000", "1_000", "1e3", "١٢", "0x10", "50%",
+                              "nan", "inf", "0", "-5", "10000.01")
+
+
+def alerts(element):
+    """The problems shown in part of the page, in order."""
+    return [alert.get_text(strip=True) for alert in element.find_all(attrs={"role": "alert"})]
+
+
 # Canvas gave me 12 out of 10 on HW 1, the only assignment in the course
 EXTRA_CREDIT_GROUPS = [{"id": 2, "name": "Homework", "group_weight": 100, "rules": {},
                         "assignments": [canvas_assignment(21, "HW 1", 10, score=12)]}]
@@ -202,14 +216,29 @@ class ChangeMaxTests(AdjustSandboxTestCase):
         # Exams (86 + 250) of 350 is 96%: 0.96 * 60 + 0.90 * 40 = 93.6
         self.assertEqual(self.grade(self.post({"score-12": "250"})), "93.6%")
 
-    def test_only_a_real_max_on_an_unlocked_assignment_is_accepted(self, _list_courses):
-        """A max must be a number over 0 and up to 10,000, on an assignment I can move."""
+    def test_a_max_that_isnt_a_plain_number_in_range_says_why(self, _list_courses):
+        """A bad max is refused with a reason, and the final keeps its max and my score."""
         self.client.get(self.url)
 
-        self.assertEqual(self.change_max(12, "150").status_code, 200)
-        for max_points in ("0", "-5", "abc", "nan", "10001", ""):
+        for max_points in NOT_PLAIN_NUMBERS_IN_RANGE:
             with self.subTest(max_points=max_points):
-                self.assertEqual(self.change_max(12, max_points).status_code, 400)
+                response = self.change_max(12, max_points, **{"score-12": "150"})
+
+                self.assertEqual(response.status_code, 200)
+                final = self.slider(response, "Final")
+                self.assertEqual((final["value"], final["max"]), ("150", "200"))
+                box = final.find_parent(class_="sandbox-assignment")
+                self.assertEqual(alerts(box), [MAX_PROBLEM])
+                self.assertEqual(box.find("input", attrs={"name": "max-12"})["value"], "200")
+
+    def test_a_plain_number_max_on_an_unlocked_assignment_is_accepted(self, _list_courses):
+        """Spaces around a max are fine, up to 10,000; a locked assignment's max can't change."""
+        self.client.get(self.url)
+
+        response = self.change_max(12, " 10000 ")
+
+        self.assertEqual(self.slider(response, "Final")["max"], "10000")
+        self.assertEqual(alerts(BeautifulSoup(response.content, "html.parser")), [])
         self.assertEqual(self.change_max(11, "50").status_code, 400, "The locked midterm changed")
 
 
@@ -300,15 +329,59 @@ class MadeUpAssignmentTests(AdjustSandboxTestCase):
         self.assertNotContains(response, 'value="add-1"')
         self.assertEqual(self.add(1, "Project 26", "10").status_code, 400)
 
-    def test_only_a_named_assignment_with_real_points_is_added(self, _list_courses):
-        """A name of 1 to 80 characters and points over 0 and up to 10,000 are required."""
+    def add_box(self, response, category_id):
+        """The Add box for one category in a response."""
+        button = BeautifulSoup(response.content, "html.parser").find(
+            "button", attrs={"name": "action", "value": f"add-{category_id}"})
+        self.assertIsNotNone(button, f"No Add button for category {category_id}")
+        return button.find_parent("fieldset")
+
+    def test_a_bad_name_says_why_and_keeps_my_points(self, _list_courses):
+        """A name must be 1 to 80 characters with no hidden control characters."""
         self.client.get(self.url)
 
-        self.assertEqual(self.add(1, "Project", "10").status_code, 200)
-        for name, points in (("", "10"), (" ", "10"), ("x" * 81, "10"), ("Pro\x00ject", "10"),
-                             ("Project", "0"), ("Project", "abc"), ("Project", "10001")):
-            with self.subTest(name=name, points=points):
-                self.assertEqual(self.add(1, name, points).status_code, 400)
+        for name in ("", "   ", "x" * 81, "Pro\x00ject", "Pro\x07ject"):
+            with self.subTest(name=name):
+                response = self.add(1, name, "10")
+
+                self.assertEqual(response.status_code, 200)
+                box = self.add_box(response, 1)
+                self.assertEqual(alerts(box), [NAME_PROBLEM])
+                self.assertEqual(box.find("input", attrs={"name": "new-1-points"})["value"], "10")
+                self.assertEqual(self.grade(response), "93.2%", "Something was added")
+
+    def test_bad_points_say_why_and_keep_my_name(self, _list_courses):
+        """Points must be a plain number more than 0 and up to 10,000."""
+        self.client.get(self.url)
+
+        for points in NOT_PLAIN_NUMBERS_IN_RANGE:
+            with self.subTest(points=points):
+                response = self.add(2, "Bonus quiz", points, extra_credit=True)
+
+                self.assertEqual(response.status_code, 200)
+                box = self.add_box(response, 2)
+                self.assertEqual(alerts(box), [POINTS_PROBLEM])
+                self.assertEqual(box.find("input", attrs={"name": "new-2-name"})["value"],
+                                 "Bonus quiz")
+                self.assertEqual(box.find("input", attrs={"name": "new-2-points"})["value"], points)
+                self.assertTrue(box.find("input", attrs={"name": "new-2-extra_credit"})
+                                .has_attr("checked"), "Extra credit was unticked")
+                self.assertEqual(self.grade(response), "93.2%", "Something was added")
+
+    def test_a_blank_add_names_both_problems(self, _list_courses):
+        """Clicking Add with nothing typed says what's missing in both boxes."""
+        self.client.get(self.url)
+
+        self.assertEqual(alerts(self.add_box(self.add(1, "", ""), 1)),
+                         [NAME_PROBLEM, POINTS_PROBLEM])
+
+    def test_a_plain_name_and_points_are_added(self, _list_courses):
+        """Spaces around a name or points are fine; an unknown category is refused."""
+        self.client.get(self.url)
+
+        project = self.slider(self.add(1, "  Project  ", " 0.5 "), "Project")
+
+        self.assertEqual((project["value"], project["max"]), ("0.5", "0.5"))
         self.assertEqual(self.add(999, "Project", "10").status_code, 400, "No such category")
 
 
