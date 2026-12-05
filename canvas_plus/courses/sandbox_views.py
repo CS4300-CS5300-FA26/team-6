@@ -264,7 +264,7 @@ def _results(categories, starting_rows, rows, weighted):
 def _recalculate(request, course_id):
     """Recalculate with the scores I'm trying, after any click; Canvas isn't asked again.
 
-    A slider only updates the grade and labels; a click redraws the whole sandbox.
+    A slider only updates the grade and labels; a click saves and redraws the whole sandbox.
     """
     saved = _saved_sandbox(request, course_id)
     if saved is None:
@@ -275,20 +275,22 @@ def _recalculate(request, course_id):
         return HttpResponseBadRequest("Each score must be a number from 0 to its max points.")
     rows = [replace(row, score=form.tried(row)) for row in rows]
     action = request.POST.get("action")
-    shown = {}
-    if action is not None:
-        try:
-            rows = _adjusted(categories, starting_rows, rows, action, request.POST)
-        except Refused as refused:
-            # Redrawn with the reason, like a Django form shown again; htmx skips a 400's body
-            shown = refused.shown
-        if rows is None:
-            return HttpResponseBadRequest("That change isn't possible in this sandbox.")
-    _save_current(request, course_id, rows)
-    context = _results(categories, starting_rows, rows, weighted)
     if action is None:
-        return render(request, RESULTS_TEMPLATE, context)
-    return render(request, BODY_TEMPLATE, {**context, **shown, "course": {"id": course_id}})
+        # A slider keeps nothing: a click sends every slider's value anyway, and a slow
+        # slider request saved after a click would undo it.
+        return render(request, RESULTS_TEMPLATE, _results(categories, starting_rows, rows,
+                                                          weighted))
+    shown = {}
+    try:
+        rows = _adjusted(categories, starting_rows, rows, action, request.POST)
+    except Refused as refused:
+        # Redrawn with the reason, like a Django form shown again; htmx skips a 400's body
+        shown = refused.shown
+    if rows is None:
+        return HttpResponseBadRequest("That change isn't possible in this sandbox.")
+    _save_current(request, course_id, rows)
+    return render(request, BODY_TEMPLATE, {**_results(categories, starting_rows, rows, weighted),
+                                           **shown, "course": {"id": course_id}})
 
 
 @_login_required
