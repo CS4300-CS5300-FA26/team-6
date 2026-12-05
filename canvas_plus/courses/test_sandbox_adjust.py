@@ -285,6 +285,19 @@ class MadeUpAssignmentTests(AdjustSandboxTestCase):
         self.assertEqual(self.slider(response, "Final project")["value"], "100")
         self.assertEqual(self.grade(response), "100%")
 
+    def test_empty_course_keeps_saying_so_after_every_click(self, _list_courses):
+        """Adding, deleting, or resetting doesn't put assignments in Canvas, so the note stays."""
+        self.canvas_groups.return_value = [{"id": 1, "name": "Exams", "group_weight": 60,
+                                            "rules": {}, "assignments": []}]
+        self.client.get(self.url)
+
+        for label, data in (
+                ("add", {"new-1-name": "Final project", "new-1-points": "100", "action": "add-1"}),
+                ("delete", {"action": "delete-made-up-1"}),
+                ("reset", {"action": "reset-all"})):
+            with self.subTest(click=label):
+                self.assertContains(self.post(data), "No assignments in Canvas yet")
+
     def test_made_up_extra_credit_adds_points_but_not_points_possible(self, _list_courses):
         """A 5-point extra credit quiz makes homework 23 of 20."""
         self.client.get(self.url)
