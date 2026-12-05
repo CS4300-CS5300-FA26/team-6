@@ -67,12 +67,13 @@ team-6/
 │   │   ├── files.py                    # Turns syllabus file links into viewers and downloads
 │   │   ├── grades.py                   # The current grade line on a course page
 │   │   ├── sandbox.py                  # Grade sandbox math and its starting rows
-│   │   ├── sandbox_views.py            # Grade sandbox page and live recalculation
+│   │   ├── sandbox_views.py            # Grade sandbox page, live recalculation, and adjustments
 │   │   ├── syllabus.py                 # Makes Canvas syllabus HTML safe to show
 │   │   ├── test_current.py
 │   │   ├── test_files.py
 │   │   ├── test_grades.py
 │   │   ├── test_sandbox.py
+│   │   ├── test_sandbox_adjust.py
 │   │   ├── test_sandbox_views.py
 │   │   ├── test_syllabus.py
 │   │   ├── tests.py
@@ -80,6 +81,7 @@ team-6/
 │   │   └── views.py
 │   ├── features/                       # Executable Gherkin acceptance scenarios
 │   │   ├── steps/
+│   │   │   ├── adjust_assignments_steps.py
 │   │   │   ├── assignment_steps.py
 │   │   │   ├── assignment_search_steps.py
 │   │   │   ├── connect_canvas_steps.py
@@ -88,6 +90,7 @@ team-6/
 │   │   │   ├── course_list_steps.py
 │   │   │   ├── grade_sandbox_steps.py
 │   │   │   └── landing_steps.py
+│   │   ├── adjust_assignments.feature
 │   │   ├── assignments_page.feature
 │   │   ├── assignment_search.feature
 │   │   ├── connect_canvas.feature
@@ -445,6 +448,10 @@ Jackson McGuire used Claude Code to help build the current grade on the course p
 #### Grade sandbox: try what-if scores
 
 Jackson McGuire used Claude Code to help build the grade sandbox's what-if scores. Jackson ran every test red and green himself, flip-checked the tests that passed on their first run, and confirmed on a local server that the sandbox starts at his real Canvas grade and that sliders recalculate it. That local check found Canvas sending null flags, which was fixed with a regression test first.
+
+#### Grade sandbox: adjust my assignments
+
+Jackson McGuire used Claude Code to help build locking, turning off, changing the max of, adding, deleting, and resetting assignments in the grade sandbox. Jackson ran every test red and green himself, flip-checked the Behave scenarios and a check that passed on its first run by breaking the code on purpose, and tried each control on a local server.
 
 #### Generating Study Sessiosn [Backend]
 
