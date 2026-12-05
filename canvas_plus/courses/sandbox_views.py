@@ -253,6 +253,8 @@ def _results(categories, starting_rows, rows, weighted):
         "sandbox_grade": "—" if grade is None else f"{score(grade)}%",
         "weighted": weighted,
         "limit_reached": _made_up_count(rows) >= MAX_MADE_UP,
+        # About Canvas, so made-up assignments don't change it
+        "no_assignments": not starting_rows,
         "categories": [
             {"category": category, "total": _total_text(totals.get(category.id)),
              "rows": [item for item in shown if item["row"].category == category.id]}
@@ -330,5 +332,5 @@ def grade_sandbox(request, course_id):
             weighted = canvas_course.get("apply_assignment_group_weights", False)
             _save_sandbox(request, course_id, categories, rows, weighted)
             context.update(_results(categories, rows, rows, weighted),
-                           canvas_grade=canvas_grade, no_assignments=not rows)
+                           canvas_grade=canvas_grade)
     return render(request, TEMPLATE, context)
