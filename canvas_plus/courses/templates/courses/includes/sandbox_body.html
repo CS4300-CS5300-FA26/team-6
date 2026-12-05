@@ -74,18 +74,21 @@
                   {# A click sends my current scores too, so the redrawn sandbox keeps them #}
                   <button type="button" class="button-secondary sandbox-action" name="action"
                           value="{% if item.row.locked %}unlock{% else %}lock{% endif %}-{{ item.row.assignment_id }}"
+                          aria-label="{% if item.row.locked %}Unlock{% else %}Lock{% endif %} {{ item.row.name }}"
                           hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML">
                     {% if item.row.locked %}Unlock{% else %}Lock{% endif %}
                   </button>
                 {% endif %}
                 <button type="button" class="button-secondary sandbox-action" name="action"
                         value="{% if item.row.counts %}off{% else %}on{% endif %}-{{ item.row.assignment_id }}"
+                        aria-label="{% if item.row.counts %}Turn off{% else %}Turn on{% endif %} {{ item.row.name }}"
                         hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML">
                   {% if item.row.counts %}Turn off{% else %}Turn on{% endif %}
                 </button>
                 {# A made-up assignment has nothing in Canvas to go back to, so it's deleted instead #}
                 <button type="button" class="button-secondary sandbox-action" name="action"
                         value="{% if item.row.made_up %}delete{% else %}reset{% endif %}-{{ item.row.assignment_id }}"
+                        aria-label="{% if item.row.made_up %}Delete{% else %}Reset{% endif %} {{ item.row.name }}"
                         hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML">
                   {% if item.row.made_up %}Delete{% else %}Reset{% endif %}
                 </button>
@@ -107,6 +110,7 @@
                 <label><input type="checkbox" name="new-{{ group.category.id }}-extra_credit"> Extra credit</label>
               {% endif %}
               <button type="button" class="button-secondary sandbox-action" name="action" value="add-{{ group.category.id }}"
+                      aria-label="Add a made-up assignment to {{ group.category.name }}"
                       hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML">
                 Add
               </button>
