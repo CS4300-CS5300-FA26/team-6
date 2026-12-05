@@ -4,9 +4,9 @@
     <p class="sandbox-label">Sandbox grade</p>
     {% include "courses/includes/sandbox_grade.html" %}
   </section>
-  {% if no_assignments %}
-    <p role="status">No assignments in Canvas yet.</p>
-  {% else %}
+  {% if no_assignments %}<p role="status">No assignments in Canvas yet.</p>{% endif %}
+  {# Categories still show without assignments, so I can add made-up ones to them #}
+  {% if categories %}
     {% if limit_reached %}<p role="status" class="sandbox-note">The limit is 25 made-up assignments.</p>{% endif %}
     {# Each slider change posts only the tried scores; hx-sync drops a slower, older request. #}
     <form id="sandbox-form" hx-post="{% url 'grade_sandbox' course.id %}" hx-trigger="input delay:150ms"
