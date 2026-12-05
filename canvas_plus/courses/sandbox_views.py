@@ -139,8 +139,17 @@ def _with_made_up(categories, rows, category_id, data):
                               assignment_id=f"made-up-{number}", name=form.cleaned_data["name"])]
 
 
-def _adjusted(categories, rows, action, data):
+def _reset_changes(row, starting_rows):
+    """Everything about a Canvas assignment as it started, or None for a made-up one."""
+    start = next((start for start in starting_rows
+                  if not row.made_up and start.assignment_id == row.assignment_id), None)
+    return None if start is None else asdict(start)
+
+
+def _adjusted(categories, starting_rows, rows, action, data):
     """My rows after one click, or None for an action the sandbox can't do."""
+    if action == "reset-all":
+        return list(starting_rows)
     verb, _, target = action.partition("-")
     if verb == "add":
         return _with_made_up(categories, rows, target, data)
@@ -149,7 +158,9 @@ def _adjusted(categories, rows, action, data):
         return None
     if verb == "delete":
         return [row for row in rows if row is not clicked] if clicked.made_up else None
-    if verb == "max":
+    if verb == "reset":
+        changes = _reset_changes(clicked, starting_rows)
+    elif verb == "max":
         changes = _max_changes(clicked, data.get(f"max-{target}"))
     else:
         changes = ACTIONS.get(verb)
@@ -202,7 +213,7 @@ def _recalculate(request, course_id):
     rows = [replace(row, score=form.tried(row)) for row in rows]
     action = request.POST.get("action")
     if action is not None:
-        rows = _adjusted(categories, rows, action, request.POST)
+        rows = _adjusted(categories, starting_rows, rows, action, request.POST)
         if rows is None:
             return HttpResponseBadRequest("That change isn't possible in this sandbox.")
     _save_current(request, course_id, rows)

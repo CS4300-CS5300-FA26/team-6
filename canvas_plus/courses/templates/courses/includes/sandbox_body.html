@@ -12,6 +12,11 @@
     <form id="sandbox-form" hx-post="{% url 'grade_sandbox' course.id %}" hx-trigger="input delay:150ms"
           hx-target="#sandbox-grade" hx-swap="outerHTML" hx-sync="this:replace">
       {% csrf_token %}
+      {# Inside the form, so the click carries the CSRF token like every other button #}
+      <button type="button" class="button-secondary sandbox-action" name="action" value="reset-all"
+              hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML">
+        Reset sandbox
+      </button>
       {% for group in categories %}
         <section class="sandbox-category" aria-labelledby="category-{{ group.category.id }}">
           <div class="sandbox-category-header">
@@ -75,13 +80,12 @@
                         hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML">
                   {% if item.row.counts %}Turn off{% else %}Turn on{% endif %}
                 </button>
-                {% if item.row.made_up %}
-                  <button type="button" class="button-secondary sandbox-action" name="action"
-                          value="delete-{{ item.row.assignment_id }}"
-                          hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML">
-                    Delete
-                  </button>
-                {% endif %}
+                {# A made-up assignment has nothing in Canvas to go back to, so it's deleted instead #}
+                <button type="button" class="button-secondary sandbox-action" name="action"
+                        value="{% if item.row.made_up %}delete{% else %}reset{% endif %}-{{ item.row.assignment_id }}"
+                        hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML">
+                  {% if item.row.made_up %}Delete{% else %}Reset{% endif %}
+                </button>
               </li>
             {% endfor %}
           </ul>
