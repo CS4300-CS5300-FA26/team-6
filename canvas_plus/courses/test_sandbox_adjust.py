@@ -352,3 +352,27 @@ class ResetTests(AdjustSandboxTestCase):
         self.assertEqual(self.post({"action": "reset-12"}).status_code, 200)
         self.assertEqual(self.post({"action": "reset-made-up-1"}).status_code, 400)
         self.assertEqual(self.post({"action": "reset-999"}).status_code, 400)
+
+
+@pytest.mark.integration
+@patch("courses.views.list_courses", return_value=[CURRENT_COURSE])
+class OlderSandboxTests(AdjustSandboxTestCase):
+    """A sandbox saved before adjustments existed starts over instead of breaking."""
+
+    def test_sandbox_saved_before_adjustments_reloads_the_page(self, _list_courses):
+        """A sandbox left open across an upgrade reloads from Canvas, never a server error."""
+        self.client.get(self.url)
+        session = self.client.session
+        saved = session["grade-sandbox:1"]
+        # Saved by the version before #164: no current copy, and rows without locks
+        del saved["current"]
+        for row in saved["rows"]:
+            del row["locked"], row["made_up"]
+        session["grade-sandbox:1"] = saved
+        session.save()
+        self.client.raise_request_exception = False
+
+        response = self.post({"score-12": "100"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers.get("HX-Redirect"), self.url)
