@@ -211,3 +211,81 @@ class ChangeMaxTests(AdjustSandboxTestCase):
             with self.subTest(max_points=max_points):
                 self.assertEqual(self.change_max(12, max_points).status_code, 400)
         self.assertEqual(self.change_max(11, "50").status_code, 400, "The locked midterm changed")
+
+
+@pytest.mark.integration
+@patch("courses.views.list_courses", return_value=[CURRENT_COURSE])
+class MadeUpAssignmentTests(AdjustSandboxTestCase):
+    """I can add made-up assignments to a category, and delete them."""
+
+    def add(self, category_id, name, points, extra_credit=False):
+        """Add a made-up assignment the way a category's Add button does."""
+        data = {f"new-{category_id}-name": name, f"new-{category_id}-points": points,
+                "action": f"add-{category_id}"}
+        if extra_credit:
+            data[f"new-{category_id}-extra_credit"] = "on"
+        return self.post(data)
+
+    def test_made_up_assignment_starts_at_full_marks_and_counts(self, _list_courses):
+        """A made-up 100-point project starts at 100 of 100 and counts toward my grade."""
+        page = BeautifulSoup(self.client.get(self.url).content, "html.parser")
+        button = page.find("button", attrs={"name": "action", "value": "add-1"})
+        self.assertIsNotNone(button, "No Add button for Exams")
+        self.assertEqual((button.get("hx-post"), button.get("hx-target")), (self.url, "#sandbox"))
+
+        response = self.add(1, "Final project", "100")
+
+        project = self.slider(response, "Final project")
+        self.assertEqual((project["value"], project["max"]), ("100", "100"))
+        self.assertTrue(project.get("name", "").startswith("score-"))
+        self.assertIn("Made up", project.find_parent(class_="sandbox-assignment").get_text(" "))
+        # Exams (86 + 200 + 100) of 400 is 96.5%: 0.965 * 60 + 0.90 * 40 = 93.9
+        self.assertEqual(self.grade(response), "93.9%")
+
+    def test_made_up_extra_credit_adds_points_but_not_points_possible(self, _list_courses):
+        """A 5-point extra credit quiz makes homework 23 of 20."""
+        self.client.get(self.url)
+
+        response = self.add(2, "Bonus quiz", "5", extra_credit=True)
+
+        self.assertEqual(self.slider(response, "Bonus quiz")["value"], "5")
+        total = BeautifulSoup(response.content, "html.parser").find(id="total-2")
+        self.assertIsNotNone(total, "No homework total in the response")
+        self.assertEqual(total.get_text(strip=True), "23 / 20")
+        # Exams 286 of 300 and homework 23 of 20: 57.2 + 1.15 * 40 = 103.2
+        self.assertEqual(self.grade(response), "103.2%")
+
+    def test_deleting_a_made_up_assignment_takes_it_out_of_my_grade(self, _list_courses):
+        """A deleted made-up assignment is gone; Canvas's own assignments can't be deleted."""
+        self.client.get(self.url)
+        name = self.slider(self.add(1, "Final project", "100"), "Final project")["name"]
+
+        response = self.post({"action": f"delete-{name.removeprefix('score-')}"})
+
+        page = BeautifulSoup(response.content, "html.parser")
+        self.assertIsNone(page.find("input", attrs={"aria-label": "Score for Final project"}))
+        self.assertEqual(self.grade(response), "93.2%")
+        self.assertEqual(self.post({"action": "delete-12"}).status_code, 400)
+
+    def test_twenty_sixth_made_up_assignment_is_refused(self, _list_courses):
+        """After 25 made-up assignments I'm told the limit, and a 26th isn't added."""
+        self.client.get(self.url)
+
+        for number in range(1, 26):
+            response = self.add(1, f"Project {number}", "10")
+            self.assertEqual(response.status_code, 200, f"Project {number} wasn't added")
+
+        self.assertContains(response, "The limit is 25 made-up assignments.")
+        self.assertNotContains(response, 'value="add-1"')
+        self.assertEqual(self.add(1, "Project 26", "10").status_code, 400)
+
+    def test_only_a_named_assignment_with_real_points_is_added(self, _list_courses):
+        """A name of 1 to 80 characters and points over 0 and up to 10,000 are required."""
+        self.client.get(self.url)
+
+        self.assertEqual(self.add(1, "Project", "10").status_code, 200)
+        for name, points in (("", "10"), (" ", "10"), ("x" * 81, "10"), ("Pro\x00ject", "10"),
+                             ("Project", "0"), ("Project", "abc"), ("Project", "10001")):
+            with self.subTest(name=name, points=points):
+                self.assertEqual(self.add(1, name, points).status_code, 400)
+        self.assertEqual(self.add(999, "Project", "10").status_code, 400, "No such category")
