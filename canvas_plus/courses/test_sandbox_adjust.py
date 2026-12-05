@@ -463,3 +463,19 @@ class OlderSandboxTests(AdjustSandboxTestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.headers.get("HX-Redirect"), self.url)
+
+
+@pytest.mark.integration
+@patch("courses.views.list_courses", return_value=[CURRENT_COURSE])
+class SliderTests(AdjustSandboxTestCase):
+    """Moving a slider only does math; only clicks change what the sandbox keeps."""
+
+    def test_moving_a_slider_keeps_nothing(self, _list_courses):
+        """A slider request that arrives late, after a click, has nothing to undo it with."""
+        self.client.get(self.url)
+        kept = self.client.session["grade-sandbox:1"]["current"]
+
+        response = self.post({"score-12": "100"})
+
+        self.assertEqual(self.grade(response), "73.2%")
+        self.assertEqual(self.client.session["grade-sandbox:1"]["current"], kept)

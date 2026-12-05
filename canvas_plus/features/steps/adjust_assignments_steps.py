@@ -10,10 +10,24 @@ from features.steps.grade_sandbox_steps import GRADED_COURSES, points_earned, sh
 STARTING_GRADE = "95.2%"
 
 
+def sliders(response):
+    """Each movable slider's name and value on a drawn sandbox, as the form sends them."""
+    page = BeautifulSoup(response.content, "html.parser")
+    return {found["name"]: found["value"] for found in page.find_all("input", type="range")
+            if found.get("name") and not found.has_attr("disabled")}
+
+
 def post(context, data):
-    """Send a slider change or a click the way htmx does; it must be accepted."""
-    context.response = context.client.post(context.sandbox_url, data, HTTP_HX_REQUEST="true")
+    """Send a slider change or a click the way htmx does: every slider's value goes too."""
+    if not hasattr(context, "sliders"):
+        context.sliders = sliders(context.response)
+    sent = {**context.sliders, **data}
+    context.response = context.client.post(context.sandbox_url, sent, HTTP_HX_REQUEST="true")
     assert context.response.status_code == 200, f"{data} was refused"
+    if "action" in data:  # a click redraws the sandbox and its sliders
+        context.sliders = sliders(context.response)
+    else:
+        context.sliders = {**context.sliders, **data}
     return context.response
 
 
