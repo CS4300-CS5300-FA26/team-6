@@ -258,9 +258,16 @@ class MadeUpAssignmentTests(AdjustSandboxTestCase):
     def test_deleting_a_made_up_assignment_takes_it_out_of_my_grade(self, _list_courses):
         """A deleted made-up assignment is gone; Canvas's own assignments can't be deleted."""
         self.client.get(self.url)
-        name = self.slider(self.add(1, "Final project", "100"), "Final project")["name"]
+        added = self.add(1, "Final project", "100")
+        made_up_id = self.slider(added, "Final project")["name"].removeprefix("score-")
+        page = BeautifulSoup(added.content, "html.parser")
+        button = page.find("button", attrs={"name": "action", "value": f"delete-{made_up_id}"})
+        self.assertIsNotNone(button, "No Delete button for the made-up project")
+        self.assertEqual(button.get_text(strip=True), "Delete")
+        self.assertEqual((button.get("hx-post"), button.get("hx-target")), (self.url, "#sandbox"))
+        self.assertIsNone(page.find("button", attrs={"value": "delete-12"}), "Final can be deleted")
 
-        response = self.post({"action": f"delete-{name.removeprefix('score-')}"})
+        response = self.post({"action": f"delete-{made_up_id}"})
 
         page = BeautifulSoup(response.content, "html.parser")
         self.assertIsNone(page.find("input", attrs={"aria-label": "Score for Final project"}))
