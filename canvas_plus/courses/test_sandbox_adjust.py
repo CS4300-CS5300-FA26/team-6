@@ -163,3 +163,51 @@ class TurnOffTests(AdjustSandboxTestCase):
         self.assertEqual(self.grade(response), "95.2%")
         # Adding the reading log's 10 of 10 makes homework 48 of 50: 57.2 + 0.96 * 40 = 95.6
         self.assertEqual(self.grade(self.post({"action": "on-23"})), "95.6%")
+
+
+@pytest.mark.integration
+@patch("courses.views.list_courses", return_value=[CURRENT_COURSE])
+class ChangeMaxTests(AdjustSandboxTestCase):
+    """I can change an unlocked assignment's max points."""
+
+    def change_max(self, assignment_id, max_points, **scores):
+        """Change one assignment's max the way its box does when I leave it."""
+        return self.post({**scores, f"max-{assignment_id}": max_points,
+                          "action": f"max-{assignment_id}"})
+
+    def test_lowering_the_max_below_my_score_drops_the_score(self, _list_courses):
+        """The final's score follows its max down from 200 to 150."""
+        page = BeautifulSoup(self.client.get(self.url).content, "html.parser")
+        box = page.find("input", attrs={"aria-label": "Max points for Final"})
+        self.assertIsNotNone(box, "No max points box for the final")
+        self.assertEqual((box.get("name"), box.get("value")), ("max-12", "200"))
+        self.assertEqual((box.get("hx-post"), box.get("hx-target"), box.get("hx-trigger")),
+                         (self.url, "#sandbox", "change"))
+
+        response = self.change_max(12, "150", **{"score-12": "200"})
+
+        final = self.slider(response, "Final")
+        self.assertEqual((final["value"], final["max"]), ("150", "150"))
+        # Exams (86 + 150) of 250 is 94.4%: 0.944 * 60 + 0.90 * 40 = 92.64
+        self.assertEqual(self.grade(response), "92.64%")
+
+    def test_raising_the_max_keeps_my_score_and_lets_it_go_higher(self, _list_courses):
+        """Raising the final's max to 250 keeps my 100, and the slider can reach 250."""
+        self.client.get(self.url)
+
+        response = self.change_max(12, "250", **{"score-12": "100"})
+
+        final = self.slider(response, "Final")
+        self.assertEqual((final["value"], final["max"]), ("100", "250"))
+        # Exams (86 + 250) of 350 is 96%: 0.96 * 60 + 0.90 * 40 = 93.6
+        self.assertEqual(self.grade(self.post({"score-12": "250"})), "93.6%")
+
+    def test_only_a_real_max_on_an_unlocked_assignment_is_accepted(self, _list_courses):
+        """A max must be a number over 0 and up to 10,000, on an assignment I can move."""
+        self.client.get(self.url)
+
+        self.assertEqual(self.change_max(12, "150").status_code, 200)
+        for max_points in ("0", "-5", "abc", "nan", "10001", ""):
+            with self.subTest(max_points=max_points):
+                self.assertEqual(self.change_max(12, max_points).status_code, 400)
+        self.assertEqual(self.change_max(11, "50").status_code, 400, "The locked midterm changed")
