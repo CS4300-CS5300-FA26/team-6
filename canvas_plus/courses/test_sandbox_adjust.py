@@ -242,6 +242,20 @@ class MadeUpAssignmentTests(AdjustSandboxTestCase):
         # Exams (86 + 200 + 100) of 400 is 96.5%: 0.965 * 60 + 0.90 * 40 = 93.9
         self.assertEqual(self.grade(response), "93.9%")
 
+    def test_course_with_no_assignments_yet_can_still_add_one(self, _list_courses):
+        """With categories but nothing in Canvas yet, I can add my first made-up assignment."""
+        self.canvas_groups.return_value = [{"id": 1, "name": "Exams", "group_weight": 60,
+                                            "rules": {}, "assignments": []}]
+        page = BeautifulSoup(self.client.get(self.url).content, "html.parser")
+        self.assertIn("No assignments in Canvas yet", page.get_text())
+        self.assertIsNotNone(page.find("button", attrs={"name": "action", "value": "add-1"}),
+                             "No Add button for Exams")
+
+        response = self.add(1, "Final project", "100")
+
+        self.assertEqual(self.slider(response, "Final project")["value"], "100")
+        self.assertEqual(self.grade(response), "100%")
+
     def test_made_up_extra_credit_adds_points_but_not_points_possible(self, _list_courses):
         """A 5-point extra credit quiz makes homework 23 of 20."""
         self.client.get(self.url)
