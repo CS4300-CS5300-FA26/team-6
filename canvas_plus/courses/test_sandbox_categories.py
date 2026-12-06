@@ -259,6 +259,14 @@ class EditCategoryTests(CategoryTestCase):
         self.assertEqual(weight.get("hx-trigger"), "change delay:300ms")
         self.assertEqual(weight.get("id"), "weight-1")
 
+    def test_edit_boxes_name_their_category(self, _list_courses):
+        """A screen reader hears which category each box changes, not just "Name"."""
+        page = self.client.get(self.url)
+        for box, label in (("name-1", "Name for Exams"), ("weight-1", "Weight for Exams"),
+                           ("name-2", "Name for Homework"), ("weight-2", "Weight for Homework")):
+            with self.subTest(box=box):
+                self.assertEqual(self.box(page, box).get("aria-label"), label)
+
     def test_total_points_course_has_no_weight_boxes(self, _list_courses):
         """Weights don't count, so only the name can be edited."""
         self.canvas_grade.return_value = {**CANVAS_GRADE, "apply_assignment_group_weights": False}
@@ -471,6 +479,19 @@ class DeleteCategoryTests(CategoryTestCase):
         self.add_box(response)
         response = self.add_category(response, "Finals", "100")
         self.assertEqual(self.category_names(response), ["Finals"])
+
+    def test_a_restored_category_keeps_names_unique(self, _list_courses):
+        """If I've since added my own Exams, Canvas's comes back as Exams (Canvas)."""
+        response = self.click(self.client.get(self.url), "move-11", {"move-11": "2"})
+        response = self.click(response, "move-12", {"move-12": "2"})
+        response = self.click(response, "delete_category-1")
+        response = self.add_category(response, "Exams", "10")
+
+        response = self.click(response, "reset-12")
+
+        self.assertEqual(self.category_names(response), ["Exams (Canvas)", "Homework", "Exams"])
+        self.assertIsNotNone(self.category(response, "Exams (Canvas)").find(
+            "input", attrs={"aria-label": "Score for Final"}), "Final isn't in Exams (Canvas)")
 
     def test_resetting_an_assignment_brings_back_its_deleted_category(self, _list_courses):
         """With exams emptied and deleted, resetting the final brings Exams back with it:
