@@ -67,3 +67,76 @@ class LoginRateLimitTests(TestCase):
         )
 
         self.assertNotIn("_auth_user_id", client.session)
+
+    def test_limited_and_failed_logins_are_indistinguishable(self):
+        """Existing, unknown, and limited usernames have generic failure responses."""
+        login_paths = ["/accounts/login/", reverse("admin:login")]
+        addresses = (f"203.0.113.{octet}" for octet in range(1, 100))
+
+        def post_login(path, username, password):
+            client = Client()
+            response = client.post(
+                path,
+                {"username": username, "password": password},
+                REMOTE_ADDR=next(addresses),
+            )
+            return client, response
+
+        def failure_signature(response):
+            self.assertEqual(response.status_code, 200)
+            self.assertIsNotNone(response.context)
+            return (
+                response.status_code,
+                tuple(template.name for template in response.templates),
+                tuple(response.context["form"].non_field_errors()),
+            )
+
+        baselines = {}
+        for login_path in login_paths:
+            existing_client, existing_response = post_login(
+                login_path, self.user.username, "wrong-password"
+            )
+            unknown_client, unknown_response = post_login(
+                login_path, "unknown-account", "wrong-password"
+            )
+            blank_client, blank_response = post_login(login_path, "", "wrong-password")
+
+            self.assertNotIn("_auth_user_id", existing_client.session)
+            self.assertNotIn("_auth_user_id", unknown_client.session)
+            self.assertNotIn("_auth_user_id", blank_client.session)
+
+            existing_signature = failure_signature(existing_response)
+            unknown_signature = failure_signature(unknown_response)
+            blank_signature = failure_signature(blank_response)
+            self.assertEqual(existing_signature, unknown_signature)
+            self.assertEqual(existing_signature[:2], blank_signature[:2])
+            baselines[login_path] = {
+                "existing": existing_signature,
+                "unknown": unknown_signature,
+            }
+
+        for attempt in range(3):
+            login_path = login_paths[attempt % len(login_paths)]
+            client, response = post_login(
+                login_path, self.user.username, "wrong-password"
+            )
+            self.assertNotIn("_auth_user_id", client.session)
+            self.assertEqual(failure_signature(response), baselines[login_path]["existing"])
+
+        for login_path in login_paths:
+            client, response = post_login(
+                login_path, self.user.username, "s3cure-Pass-99"
+            )
+            self.assertNotIn("_auth_user_id", client.session)
+            self.assertEqual(failure_signature(response), baselines[login_path]["existing"])
+
+        for attempt in range(3):
+            login_path = login_paths[attempt % len(login_paths)]
+            client, response = post_login(login_path, "unknown-account", "wrong-password")
+            self.assertNotIn("_auth_user_id", client.session)
+            self.assertEqual(failure_signature(response), baselines[login_path]["unknown"])
+
+        for login_path in login_paths:
+            client, response = post_login(login_path, "unknown-account", "wrong-password")
+            self.assertNotIn("_auth_user_id", client.session)
+            self.assertEqual(failure_signature(response), baselines[login_path]["unknown"])
