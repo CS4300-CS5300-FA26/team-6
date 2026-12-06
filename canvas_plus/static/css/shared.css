@@ -254,7 +254,9 @@ details[open] > summary.button-secondary { margin-bottom: 0.5rem; }
 }
 
 /* Grade sandbox */
-.sandbox-summary { margin: 0 0 1rem; padding: 0.75rem 1rem; border-radius: 6px; background: #17324d; color: #fff; }
+/* The grade trails at the top of the screen, so I can see it change while I try scores far down */
+.sandbox-summary { position: sticky; top: 0; z-index: 1; margin: 0 0 1rem; padding: 0.75rem 1rem;
+  border-radius: 6px; background: #17324d; color: #fff; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2); }
 .sandbox-label { margin: 0; font-size: 0.85rem; color: #cbd5d1; }
 .sandbox-grade { margin: 0; font-size: 1.8rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .sandbox-category { margin: 0 0 1rem; border: 1px solid #17324d; border-radius: 6px; overflow: hidden; }
@@ -319,6 +321,10 @@ details[open] > summary.button-secondary { margin-bottom: 0.5rem; }
 	.sandbox-max input, .sandbox-max select { width: 100%; max-width: none; }
 	.sandbox-edit input[type="text"], .sandbox-add input[type="text"] { width: 100%; }
 	.sandbox-action { padding: 0.4rem 0.75rem; font-size: 0.9rem; }
+	/* A slimmer trailing grade, so it covers little of a phone screen */
+	.sandbox-summary { display: flex; align-items: baseline; justify-content: space-between;
+	  gap: 0.5rem; padding: 0.4rem 0.75rem; }
+	.sandbox-grade { font-size: 1.4rem; }
 	/* The slider gets the whole width to drag along, with its score under it */
 	.sandbox-score { flex-wrap: wrap; gap: 0.25rem; }
 	.sandbox-score input[type="range"] { flex-basis: 100%; }
