@@ -238,6 +238,19 @@ class EditCategoryTests(CategoryTestCase):
                 self.assertEqual(self.box(response, "weight-1")["value"], "60")
                 self.assertEqual(self.grade(response), STARTING_GRADE)
 
+    def test_an_edit_keeps_its_boxes_open(self, _list_courses):
+        """Each click on a weight's arrows is sent, so the boxes stay open for the next one."""
+        page = self.client.get(self.url)
+        for action, typed in (("weight-1", {"weight-1": "59"}), ("rename-1", {"name-1": "Tests"})):
+            with self.subTest(action=action):
+                response = BeautifulSoup(self.click(page, action, typed).content, "html.parser")
+
+                exams = response.find("section", attrs={"aria-labelledby": "category-1"})
+                homework = response.find("section", attrs={"aria-labelledby": "category-2"})
+                self.assertTrue(exams.find("details").has_attr("open"), "The boxes closed")
+                self.assertFalse(homework.find("details").has_attr("open"), "Homework opened")
+                self.assertEqual(alerts(exams), [])
+
     def test_total_points_course_has_no_weight_boxes(self, _list_courses):
         """Weights don't count, so only the name can be edited."""
         self.canvas_grade.return_value = {**CANVAS_GRADE, "apply_assignment_group_weights": False}
