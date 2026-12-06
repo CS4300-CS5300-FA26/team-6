@@ -589,3 +589,29 @@ class OneClickAtATimeTests(AdjustSandboxTestCase):
         for control in controls:
             with self.subTest(control=control.get("value") or control.get("name")):
                 self.assertEqual(control.get("hx-disabled-elt"), "#sandbox-form button")
+
+
+@pytest.mark.integration
+@patch("courses.views.list_courses", return_value=[CURRENT_COURSE])
+class SliderStepTests(AdjustSandboxTestCase):
+    """Whole-point sliders move a point at a time, so 6 of 10 is easy to land on."""
+
+    def test_whole_points_step_by_one_and_decimals_stay_exact(self, _list_courses):
+        """10, 10.00, and 12 of 10 step by 1; 7.5, 9.99, and Canvas's 10.6667 can't snap."""
+        self.canvas_groups.return_value = [{
+            "id": 2, "name": "Homework", "group_weight": 100, "rules": {}, "assignments": [
+                canvas_assignment(21, "Quiz 1", 10, score=10.6667),
+                canvas_assignment(22, "Quiz 2", 7.5),
+                canvas_assignment(23, "Quiz 3", 10),
+                canvas_assignment(24, "Quiz 4", 10, score=12)]}]
+        page = self.client.get(self.url)
+        unlocked = self.click(self.click(page, "unlock-21"), "unlock-24")
+        added = self.click(self.click(unlocked, "add-2", {"new-2-name": "Bonus",
+                                                           "new-2-points": "9.99"}),
+                           "add-2", {"new-2-name": "Extra", "new-2-points": "10.00"})
+
+        steps = {name: self.slider(added, name).get("step")
+                 for name in ("Quiz 1", "Quiz 2", "Quiz 3", "Quiz 4", "Bonus", "Extra")}
+
+        self.assertEqual(steps, {"Quiz 1": "any", "Quiz 2": "any", "Quiz 3": "1",
+                                 "Quiz 4": "1", "Bonus": "any", "Extra": "1"})
