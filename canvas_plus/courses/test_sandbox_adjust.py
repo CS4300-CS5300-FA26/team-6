@@ -3,12 +3,10 @@ from unittest.mock import patch
 
 import pytest
 from bs4 import BeautifulSoup
-from django.core.cache import cache
-from django.urls import reverse
 
 # pylint: disable=import-error
-from courses.test_sandbox_views import CANVAS_GRADE, GROUPS, canvas_assignment
-from courses.tests import CURRENT_COURSE, ConnectedStudentTestCase
+from courses.test_sandbox_views import SandboxTestCase, canvas_assignment
+from courses.tests import CURRENT_COURSE
 
 MAX_PROBLEM = ("Max points must be a number more than 0 and up to 10,000, "
                "with at most 2 decimal places.")
@@ -31,19 +29,8 @@ EXTRA_CREDIT_GROUPS = [{"id": 2, "name": "Homework", "group_weight": 100, "rules
                         "assignments": [canvas_assignment(21, "HW 1", 10, score=12)]}]
 
 
-class AdjustSandboxTestCase(ConnectedStudentTestCase):
-    """A signed-in student's grade sandbox, with Canvas's answers faked."""
-
-    def setUp(self):
-        super().setUp()
-        cache.clear()
-        grade = patch("courses.sandbox_views.get_course_grade", return_value=CANVAS_GRADE)
-        grade.start()
-        self.addCleanup(grade.stop)
-        groups = patch("courses.sandbox_views.list_assignment_groups", return_value=GROUPS)
-        self.canvas_groups = groups.start()
-        self.addCleanup(groups.stop)
-        self.url = reverse("grade_sandbox", args=[1])
+class AdjustSandboxTestCase(SandboxTestCase):
+    """A signed-in student's grade sandbox, with ways to post, click, and read it."""
 
     def post(self, data):
         """Post to the sandbox the way htmx does, from a slider or a button."""

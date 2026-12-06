@@ -67,7 +67,9 @@ team-6/
 │   │   ├── files.py                    # Turns syllabus file links into viewers and downloads
 │   │   ├── grades.py                   # The current grade line on a course page
 │   │   ├── sandbox.py                  # Grade sandbox math and its starting rows
-│   │   ├── sandbox_views.py            # Grade sandbox page, live recalculation, and adjustments
+│   │   ├── sandbox_actions.py          # What each sandbox click does to my assignments
+│   │   ├── sandbox_forms.py            # What the sandbox accepts when I type
+│   │   ├── sandbox_views.py            # Grade sandbox page, session, and live recalculation
 │   │   ├── syllabus.py                 # Makes Canvas syllabus HTML safe to show
 │   │   ├── test_current.py
 │   │   ├── test_files.py

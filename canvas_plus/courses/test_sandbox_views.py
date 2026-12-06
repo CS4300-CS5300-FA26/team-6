@@ -41,10 +41,8 @@ GROUPS = [
 ]
 
 
-@pytest.mark.integration
-@patch("courses.views.list_courses", return_value=[CURRENT_COURSE])
-class GradeSandboxPageTests(ConnectedStudentTestCase):
-    """The grade sandbox starts from my real Canvas grades."""
+class SandboxTestCase(ConnectedStudentTestCase):
+    """A signed-in student's grade sandbox for course 1, with Canvas's answers faked."""
 
     def setUp(self):
         super().setUp()
@@ -55,10 +53,17 @@ class GradeSandboxPageTests(ConnectedStudentTestCase):
         groups = patch("courses.sandbox_views.list_assignment_groups", return_value=GROUPS)
         self.canvas_groups = groups.start()
         self.addCleanup(groups.stop)
+        self.url = reverse("grade_sandbox", args=[1])
 
     def open_sandbox(self, course_id=1):
         """Open one course's grade sandbox as the signed-in student."""
         return self.client.get(reverse("grade_sandbox", args=[course_id]))
+
+
+@pytest.mark.integration
+@patch("courses.views.list_courses", return_value=[CURRENT_COURSE])
+class GradeSandboxPageTests(SandboxTestCase):
+    """The grade sandbox starts from my real Canvas grades."""
 
     def slider(self, page, name):
         """The score slider for one assignment on the sandbox page."""
@@ -123,22 +128,8 @@ class GradeSandboxPageTests(ConnectedStudentTestCase):
 
 @pytest.mark.integration
 @patch("courses.views.list_courses", return_value=[CURRENT_COURSE])
-class GradeSandboxStateTests(ConnectedStudentTestCase):
+class GradeSandboxStateTests(SandboxTestCase):
     """The grade sandbox explains when it can't open, instead of showing an empty page."""
-
-    def setUp(self):
-        super().setUp()
-        cache.clear()
-        grade = patch("courses.sandbox_views.get_course_grade", return_value=CANVAS_GRADE)
-        self.canvas_grade = grade.start()
-        self.addCleanup(grade.stop)
-        groups = patch("courses.sandbox_views.list_assignment_groups", return_value=GROUPS)
-        self.canvas_groups = groups.start()
-        self.addCleanup(groups.stop)
-
-    def open_sandbox(self, course_id=1):
-        """Open one course's grade sandbox as the signed-in student."""
-        return self.client.get(reverse("grade_sandbox", args=[course_id]))
 
     def test_course_not_in_my_list_is_not_found(self, _list_courses):
         """Only my own current courses open, and Canvas is never asked about others."""
@@ -224,19 +215,8 @@ def big_course(count):
 
 @pytest.mark.integration
 @patch("courses.views.list_courses", return_value=[CURRENT_COURSE])
-class GradeSandboxRecalculationTests(ConnectedStudentTestCase):
+class GradeSandboxRecalculationTests(SandboxTestCase):
     """Moving a slider recalculates my grade without asking Canvas again."""
-
-    def setUp(self):
-        super().setUp()
-        cache.clear()
-        grade = patch("courses.sandbox_views.get_course_grade", return_value=CANVAS_GRADE)
-        self.canvas_grade = grade.start()
-        self.addCleanup(grade.stop)
-        groups = patch("courses.sandbox_views.list_assignment_groups", return_value=GROUPS)
-        self.canvas_groups = groups.start()
-        self.addCleanup(groups.stop)
-        self.url = reverse("grade_sandbox", args=[1])
 
     def try_scores(self, scores, client=None):
         """Send tried scores the way htmx does when a slider moves."""
