@@ -80,6 +80,51 @@ class LoginRateLimitTests(TestCase):
 
         self.assertNotIn("_auth_user_id", client.session)
 
+    def test_overlong_usernames_are_generic_and_count_toward_ip_limit(self):
+        """Oversized usernames follow normal Axes handling on both surfaces."""
+        login_paths = ["/accounts/login/", reverse("admin:login")]
+        source_ip = "198.51.100.88"
+
+        # Test one-over-limit inputs: 151 for Django's 150 and 256 for Axes' 255.
+        for attempt in range(15):
+            client = Client()
+            username_length = 151 if attempt % 2 == 0 else 256
+            username_prefix = f"oversized-{attempt}-"
+            response = client.post(
+                login_paths[attempt % len(login_paths)],
+                {
+                    "username": username_prefix
+                    + ("x" * (username_length - len(username_prefix))),
+                    "password": "wrong-password",
+                },
+                REMOTE_ADDR=source_ip,
+            )
+            self.assertEqual(response.status_code, 200)
+            self.assertContains(response, LOGIN_FAILURE_MESSAGE)
+            self.assertIsNotNone(response.context)
+            form = response.context["form"]
+            self.assertEqual(
+                tuple(form.non_field_errors()), (LOGIN_FAILURE_MESSAGE,)
+            )
+            self.assertFalse(any(field != "__all__" for field in form.errors))
+            self.assertNotIn("_auth_user_id", client.session)
+
+        failures = AccessFailureLog.objects.filter(ip_address=source_ip)
+        logged_usernames = set(failures.values_list("username", flat=True))
+        self.assertEqual(failures.count(), 15)
+        self.assertEqual(len(logged_usernames), 15)
+        self.assertTrue(all(name.startswith("oversized-") for name in logged_usernames))
+
+        client = Client()
+        response = client.post(
+            "/accounts/login/",
+            {"username": self.user.username, "password": "s3cure-Pass-99"},
+            REMOTE_ADDR=source_ip,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, LOGIN_FAILURE_MESSAGE)
+        self.assertNotIn("_auth_user_id", client.session)
+
     def _post_login(self, path, username, password):
         """Submit credentials from a unique deterministic test IP."""
         address = f"203.0.113.{self.next_address}"
