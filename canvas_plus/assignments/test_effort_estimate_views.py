@@ -9,6 +9,7 @@ from django.utils import timezone
 from assignments.models import Assignment
 from study_plan.schema import EffortEstimate
 from unittest.mock import patch
+from datetime import timedelta
 
 @pytest.mark.django_db
 def test_owner_can_update_effort_estimate(client):
@@ -499,5 +500,228 @@ def test_safe_and_unsupported_methods_on_effort_page(
         canvas_course_id=42,
         canvas_assignment_id=101,
     ).exists()
+    estimate_mock.assert_not_called()
+    infer_mock.assert_not_called()
+
+@pytest.mark.django_db
+@patch("assignments.views.estimate_and_save_assignment_effort")
+@patch("assignments.views.load_canvas_context")
+def test_automatic_estimation_quota_allows_twenty_and_blocks_twenty_first(
+    load_canvas_context_mock, estimate_mock, client,
+):
+    """A student gets 20 explicit automatic POSTs, then a clear limit rejection."""
+    user = get_user_model().objects.create_user(username="quota-owner")
+    client.force_login(user)
+
+    for index in range(21):
+        Assignment.objects.create(
+            user=user,
+            canvas_course_id=42,
+            canvas_assignment_id=3000 + index,
+            title=f"Quota Assignment {index + 1}",
+            course="CS 4300",
+            due_date=timezone.now(),
+            description="Write a short analysis.",
+        )
+
+    load_canvas_context_mock.return_value = {
+        "assignments": [
+            {
+                "canvas_assignment_id": 3000 + index,
+                "canvas_course_id": 42,
+                "title": f"Quota Assignment {index + 1}",
+                "course_name": "CS 4300",
+                "due_date": timezone.now(),
+                "submitted": False,
+                "priority": "Normal",
+                "description": "Write a short analysis.",
+            }
+            for index in range(21)
+        ],
+        "canvas_connection_expired": False,
+        "canvas_connection_missing": False,
+        "assignments_unavailable": False,
+        "assignments_unavailable_message": "",
+    }
+
+    responses = []
+    for index in range(21):
+        responses.append(client.post(
+            reverse("edit_effort_estimate", args=[42, 3000 + index]),
+            {"action": "automatic"},
+        ))
+
+    assert estimate_mock.call_count == 20
+    assert responses[20].status_code in (200, 429)
+    assert b"limit" in responses[20].content.lower() or b"quota" in responses[20].content.lower()
+
+
+@pytest.mark.django_db
+@patch("assignments.views.estimate_and_save_assignment_effort")
+def test_automatic_estimation_quota_expires_after_sixty_minutes(
+    estimate_mock, client,
+):
+    """Old database usage expires and a new automatic call is allowed."""
+    from assignments.models import EffortEstimateAICall
+
+    user = get_user_model().objects.create_user(username="quota-expiry-owner")
+    client.force_login(user)
+    assignment = Assignment.objects.create(
+        user=user,
+        canvas_course_id=42,
+        canvas_assignment_id=4001,
+        title="Expired Quota Assignment",
+        course="CS 4300",
+        due_date=timezone.now(),
+        description="Write an analysis.",
+    )
+
+    expired_at = timezone.now() - timedelta(minutes=61)
+    EffortEstimateAICall.objects.bulk_create([
+        EffortEstimateAICall(user=user, created_at=expired_at)
+        for _ in range(20)
+    ])
+
+    with patch("assignments.views.load_canvas_context") as load_mock:
+        load_mock.return_value = {
+            "assignments": [{
+                "canvas_assignment_id": assignment.canvas_assignment_id,
+                "canvas_course_id": assignment.canvas_course_id,
+                "title": assignment.title,
+                "course_name": assignment.course,
+                "due_date": assignment.due_date,
+                "submitted": False,
+                "priority": "Normal",
+                "description": assignment.description,
+            }],
+            "canvas_connection_expired": False,
+            "canvas_connection_missing": False,
+            "assignments_unavailable": False,
+            "assignments_unavailable_message": "",
+        }
+        response = client.post(
+            reverse("edit_effort_estimate", args=[42, 4001]),
+            {"action": "automatic"},
+        )
+
+    assert response.status_code != 429
+    estimate_mock.assert_called_once()
+
+
+@pytest.mark.django_db
+@patch("assignments.views.estimate_and_save_assignment_effort")
+def test_automatic_estimation_quota_is_per_user(estimate_mock, client):
+    """One user's calls do not consume another user's quota."""
+    from assignments.models import EffortEstimateAICall
+
+    first_user = get_user_model().objects.create_user(username="quota-first-user")
+    second_user = get_user_model().objects.create_user(username="quota-second-user")
+
+    EffortEstimateAICall.objects.bulk_create([
+        EffortEstimateAICall(user=first_user, created_at=timezone.now())
+        for _ in range(20)
+    ])
+
+    first_assignment = Assignment.objects.create(
+        user=first_user,
+        canvas_course_id=42,
+        canvas_assignment_id=5001,
+        title="First User Assignment",
+        course="CS 4300",
+        due_date=timezone.now(),
+        description="Write an analysis.",
+    )
+    second_assignment = Assignment.objects.create(
+        user=second_user,
+        canvas_course_id=42,
+        canvas_assignment_id=5002,
+        title="Second User Assignment",
+        course="CS 4300",
+        due_date=timezone.now(),
+        description="Write an analysis.",
+    )
+
+    canvas_context = {
+        "canvas_connection_expired": False,
+        "canvas_connection_missing": False,
+        "assignments_unavailable": False,
+        "assignments_unavailable_message": "",
+    }
+
+    client.force_login(first_user)
+    with patch("assignments.views.load_canvas_context") as load_mock:
+        load_mock.return_value = {
+            **canvas_context,
+            "assignments": [{
+                "canvas_assignment_id": first_assignment.canvas_assignment_id,
+                "canvas_course_id": 42,
+                "title": first_assignment.title,
+                "course_name": first_assignment.course,
+                "due_date": first_assignment.due_date,
+                "submitted": False,
+                "priority": "Normal",
+                "description": first_assignment.description,
+            }],
+        }
+        first_response = client.post(
+            reverse("edit_effort_estimate", args=[42, 5001]),
+            {"action": "automatic"},
+        )
+
+    client.force_login(second_user)
+    with patch("assignments.views.load_canvas_context") as load_mock:
+        load_mock.return_value = {
+            **canvas_context,
+            "assignments": [{
+                "canvas_assignment_id": second_assignment.canvas_assignment_id,
+                "canvas_course_id": 42,
+                "title": second_assignment.title,
+                "course_name": second_assignment.course,
+                "due_date": second_assignment.due_date,
+                "submitted": False,
+                "priority": "Normal",
+                "description": second_assignment.description,
+            }],
+        }
+        second_response = client.post(
+            reverse("edit_effort_estimate", args=[42, 5002]),
+            {"action": "automatic"},
+        )
+
+    assert first_response.status_code in (200, 429)
+    assert b"limit" in first_response.content.lower() or b"quota" in first_response.content.lower()
+    assert second_response.status_code != 429
+    assert estimate_mock.call_count == 1
+
+
+@pytest.mark.django_db
+@patch("study_plan.effort_estimation.infer")
+@patch("assignments.views.estimate_and_save_assignment_effort")
+def test_direct_bypass_post_cannot_trigger_ai_or_change_estimate(
+    estimate_mock, infer_mock, client,
+):
+    """A POST without an explicit supported action cannot trigger AI or estimate changes."""
+    user = get_user_model().objects.create_user(username="bypass-owner")
+    assignment = Assignment.objects.create(
+        user=user,
+        canvas_course_id=42,
+        canvas_assignment_id=6001,
+        title="Bypass Assignment",
+        course="CS 4300",
+        due_date=timezone.now(),
+        estimated_effort_minutes=75,
+        effort_estimate_source="manual",
+    )
+    client.force_login(user)
+
+    response = client.post(
+        reverse("edit_effort_estimate", args=[42, 6001]),
+        {"automatic_estimation": "true"},
+    )
+
+    assignment.refresh_from_db()
+    assert response.status_code in (200, 400, 405)
+    assert assignment.estimated_effort_minutes == 75
+    assert assignment.effort_estimate_source == "manual"
     estimate_mock.assert_not_called()
     infer_mock.assert_not_called()
