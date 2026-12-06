@@ -14,6 +14,7 @@ https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 
 import os
+from datetime import timedelta
 from pathlib import Path
 import environ
 
@@ -106,6 +107,9 @@ AUTHENTICATION_BACKENDS = [
 AXES_HANDLER = 'accounts.login_rate_limit.LoginRateLimitHandler'
 AXES_LOCK_OUT_AT_FAILURE = False
 AXES_ENABLE_ACCESS_FAILURE_LOG = True
+AXES_COOLOFF_TIME = timedelta(minutes=15)
+AXES_RESET_COOL_OFF_ON_FAILURE_DURING_LOCKOUT = True
+AXES_RESET_ON_SUCCESS = False
 
 
 # Database
