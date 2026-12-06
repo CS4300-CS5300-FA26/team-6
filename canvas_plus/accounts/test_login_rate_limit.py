@@ -7,6 +7,9 @@ from django.contrib.auth import get_user_model
 from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils import timezone
+from axes.models import AccessFailureLog
+
+from accounts.login_rate_limit import LoginRateLimitHandler
 
 LOGIN_FAILURE_MESSAGE = (
     "Unable to sign in. Check your username and password, or try again later."
@@ -284,3 +287,27 @@ class LoginRateLimitTests(TestCase):
             )
             self.assertEqual(response.status_code, 200)
             self.assertNotIn("_auth_user_id", client.session)
+
+    def test_blank_usernames_count_across_ips_and_login_surfaces(self):
+        """Blank usernames share the account counter and reach its threshold."""
+        login_paths = ["/accounts/login/", reverse("admin:login")]
+        last_response = None
+
+        for attempt in range(5):
+            client = Client()
+            last_response = client.post(
+                login_paths[attempt % len(login_paths)],
+                {"username": "", "password": "wrong-password"},
+                REMOTE_ADDR=f"203.0.113.{attempt + 1}",
+            )
+            self.assertEqual(last_response.status_code, 200)
+            self.assertNotIn("_auth_user_id", client.session)
+
+        self.assertEqual(
+            AccessFailureLog.objects.filter(username="").count(), 5
+        )
+        self.assertTrue(
+            LoginRateLimitHandler().is_locked(
+                last_response.wsgi_request, {"username": ""}
+            )
+        )

@@ -103,7 +103,9 @@ AUTHENTICATION_BACKENDS = [
     'axes.backends.AxesStandaloneBackend',
     'django.contrib.auth.backends.ModelBackend',
 ]
-AXES_HANDLER = 'axes.handlers.database.AxesDatabaseHandler'
+AXES_HANDLER = 'accounts.login_rate_limit.LoginRateLimitHandler'
+AXES_LOCK_OUT_AT_FAILURE = False
+AXES_ENABLE_ACCESS_FAILURE_LOG = True
 
 
 # Database
