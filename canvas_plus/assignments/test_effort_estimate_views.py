@@ -374,12 +374,13 @@ def test_opening_effort_page_is_read_only_for_new_assignment(
     estimate_and_save_mock.assert_not_called()
 
 @pytest.mark.django_db
+@patch("assignments.views.estimate_and_save_assignment_effort")
 @patch("study_plan.effort_estimation.infer")
 @patch("assignments.views.load_canvas_context")
-def test_existing_assignment_gets_automatic_estimate_from_assignment_list(
-    load_canvas_context_mock, infer_mock, client,
+def test_existing_assignment_gets_estimate_from_assignment_list(
+    load_canvas_context_mock, infer_mock, estimate_mock, client,
 ):
-    """Opening edit effort estimates an existing assignment without an estimate."""
+    """Opening edit effort preserves a missing estimate without running AI."""
     user = get_user_model().objects.create_user(username="existing-assignment-user")
     client.force_login(user)
     assignment = Assignment.objects.create(
@@ -421,12 +422,13 @@ def test_existing_assignment_gets_automatic_estimate_from_assignment_list(
 
     assignment.refresh_from_db()
     assert edit_response.status_code == 200
-    assert assignment.estimated_effort_minutes == 90
-    assert assignment.effort_estimate_source == "automatic"
-    assert edit_response.context["form"]["estimated_effort_minutes"].value() == 90
-    assert b"90 minutes" in edit_response.content
+    assert assignment.estimated_effort_minutes is None
+    assert assignment.effort_estimate_source is None
+    assert edit_response.context["form"]["estimated_effort_minutes"].value() is None
+    assert b"90 minutes" not in edit_response.content
     assert Assignment.objects.filter(user=user, canvas_assignment_id=101).count() == 1
-    infer_mock.assert_called_once()
+    estimate_mock.assert_not_called()
+    infer_mock.assert_not_called()
 
 @pytest.mark.django_db
 @patch("study_plan.effort_estimation.infer")

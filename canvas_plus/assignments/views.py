@@ -430,36 +430,23 @@ def edit_effort_estimate(request, course_id, assignment_id):
             return redirect("assignment_list")
 
     else:
-        # If this Canvas assignment does not already exist locally, create it when the student explicitly opens the effort page.
-        if local_assignment is None:
-            local_assignment = Assignment.objects.create(
-                user=request.user,
-                canvas_course_id=course_id,
-                canvas_assignment_id=assignment_id,
-                title=canvas_assignment["title"],
-                course=canvas_assignment["course_name"],
-                due_date=canvas_assignment["due_date"],
-                description=canvas_assignment.get("description"),
-            )
-
-        # Attempt to generate an automatic effort estimate using the assignment description supplied by Canvas.
-        # If there is not enough information, the helper returns None and the student can enter an estimate manually instead.
-        if local_assignment.estimated_effort_minutes is None:
-            estimate_and_save_assignment_effort(
-                assignment=local_assignment,
-                assignment_information=canvas_assignment.get("description"),
-            )
-
-        # Add any newly generated estimate to the template context.
+        # GET rendering is read-only. Existing estimates are displayed from
+        # the local Assignment; missing estimates remain missing.
         canvas_assignment["estimated_effort_minutes"] = (
             local_assignment.estimated_effort_minutes
+            if local_assignment is not None
+            else None
         )
         canvas_assignment["effort_estimate_source"] = (
             local_assignment.effort_estimate_source
+            if local_assignment is not None
+            else None
         )
 
-        # Pre-fill the form with either the saved automatic estimate or an existing manual estimate.
-        form = EffortEstimateForm(instance=local_assignment)
+        if local_assignment is not None:
+            form = EffortEstimateForm(instance=local_assignment)
+        else:
+            form = EffortEstimateForm()
 
     # Display the manual effort-estimate form.
     return render(
