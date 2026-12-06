@@ -104,6 +104,19 @@ class AddCategoryTests(CategoryTestCase):
                 self.assertEqual(add_box.find("input", attrs={"name": "new-category-weight"})
                                  .get("value"), "20")
 
+    def test_names_trim_edge_whitespace_and_refuse_other_control_characters(self, _list_courses):
+        """Line breaks and tabs at the edges are trimmed like spaces, so they're never saved;
+        hidden characters that aren't whitespace are refused wherever they are."""
+        response = self.add_category(self.client.get(self.url), "\nLabs\t", "20")
+        self.assertEqual(self.category_names(response), ["Exams", "Homework", "Labs"])
+
+        for name in ("\x07Labs", "Labs\x00", "\x1bLabs"):
+            with self.subTest(name=name):
+                refused = self.add_category(response, name, "20")
+
+                self.assertEqual(self.category_names(refused), ["Exams", "Homework", "Labs"])
+                self.assertEqual(alerts(self.add_box(refused)), [NAME_PROBLEM])
+
     def test_a_name_i_already_have_says_so(self, _list_courses):
         """Two categories with one name couldn't be told apart, whatever the case or spaces."""
         page = self.add_category(self.client.get(self.url), "Labs", "20")
