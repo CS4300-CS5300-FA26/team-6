@@ -282,8 +282,8 @@ class EditCategoryTests(CategoryTestCase):
 
     def test_a_click_right_after_a_weight_change_keeps_it(self, _list_courses):
         """A weight waits 0.3 s before sending, but every click sends the weight boxes too,
-        so a click in that pause still applies the new weight; a bad one is left for its own
-        request to explain."""
+        so a click in that pause still applies the new weight. A bad one stops the click and
+        says why, since the redraw would otherwise drop it without a word."""
         page = self.client.get(self.url)
 
         response = self.click(page, "category_off-2", {"weight-1": "50"})
@@ -291,8 +291,12 @@ class EditCategoryTests(CategoryTestCase):
         self.assertEqual(self.box(response, "weight-1")["value"], "50")
         self.assertIn("Weight 50%", self.category(response, "Exams").get_text(" "))
         response = self.click(response, "category_on-2", {"weight-1": "abc"})
+        exams = self.category(response, "Exams")
+        self.assertEqual(alerts(exams), [WEIGHT_PROBLEM])
+        self.assertTrue(exams.find("details").has_attr("open"), "The reason is folded away")
         self.assertEqual(self.box(response, "weight-1")["value"], "50")
-        self.assertEqual(alerts(self.category(response, "Exams")), [])
+        self.assertIn("is-off", self.category(response, "Homework")["class"],
+                      "Homework was turned on past a bad weight")
 
     def test_total_points_course_has_no_weight_boxes(self, _list_courses):
         """Weights don't count, so only the name can be edited."""
