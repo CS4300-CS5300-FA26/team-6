@@ -235,6 +235,15 @@ def _adjusted(categories, starting_rows, rows, action, data):
     return [replace(row, **changes) if row is clicked else row for row in rows]
 
 
+def _slider_step(ceiling, tried):
+    """A point at a time when the slider's top and score are whole, so 6 of 10 is easy.
+
+    Otherwise any step: a browser snaps a slider to its step, which would quietly change
+    a score like 10.6667 or 9.99.
+    """
+    return 1 if float(ceiling).is_integer() and float(tried).is_integer() else "any"
+
+
 def _total_text(total):
     """A category's points earned of points possible, as shown in its header."""
     if total is None or not total[1]:
@@ -250,6 +259,7 @@ def _results(categories, starting_rows, rows, weighted):
     ceilings = _ceilings(starting_rows, rows)
     starting_scores = {row.assignment_id: row.score for row in starting_rows}
     shown = [{"row": row, "ceiling": ceilings[row.assignment_id],
+              "step": _slider_step(ceilings[row.assignment_id], row.score),
               "changed": not row.made_up and row.score != starting_scores[row.assignment_id]}
              for row in rows]
     return {

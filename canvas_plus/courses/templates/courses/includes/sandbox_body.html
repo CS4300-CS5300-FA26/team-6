@@ -49,7 +49,7 @@
                   {% if item.row.editable %}{% include "courses/includes/sandbox_changed.html" %}{% endif %}
                 </div>
                 <div class="sandbox-score">
-                  <input type="range" min="0" max="{{ item.ceiling|exact }}" step="any" value="{{ item.row.score|exact }}"
+                  <input type="range" min="0" max="{{ item.ceiling|exact }}" step="{{ item.step }}" value="{{ item.row.score|exact }}"
                          aria-label="Score for {{ item.row.name }}"
                          {% if item.ceiling > item.row.max_points %}list="ticks-{{ item.row.assignment_id }}"{% endif %}
                          {% if item.row.editable %}name="score-{{ item.row.assignment_id }}"{% else %}disabled{% endif %}>
