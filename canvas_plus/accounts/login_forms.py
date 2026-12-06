@@ -2,10 +2,20 @@
 from django.contrib.admin.forms import AdminAuthenticationForm
 from django.contrib.auth.forms import AuthenticationForm
 from django.contrib.auth.signals import user_login_failed
+from django.core.exceptions import ValidationError
+
+LOGIN_FAILURE_MESSAGE = (
+    "Unable to sign in. Check your username and password, or try again later."
+)
 
 
 class AxesFailureSignalMixin:
     """Report failures that Django's authentication form rejects before auth."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["username"].required = False
+        self.fields["password"].required = False
 
     def clean(self):
         cleaned_data = super().clean()
@@ -17,7 +27,11 @@ class AxesFailureSignalMixin:
                 request=self.request,
                 credentials={"username": username},
             )
+            raise self.get_invalid_login_error()
         return cleaned_data
+
+    def get_invalid_login_error(self):
+        return ValidationError(LOGIN_FAILURE_MESSAGE, code="invalid_login")
 
 
 class StudentAuthenticationForm(AxesFailureSignalMixin, AuthenticationForm):

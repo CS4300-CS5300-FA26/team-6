@@ -234,6 +234,7 @@ class LoginRateLimitTests(TestCase):
                 {"username": username, "password": password},
                 REMOTE_ADDR=address,
             )
+            current_time[0] += timedelta(microseconds=1)
             return client, response
 
         with patch(
