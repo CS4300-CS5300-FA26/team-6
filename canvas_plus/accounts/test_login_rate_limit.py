@@ -7,7 +7,7 @@ from django.contrib.auth import get_user_model
 from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils import timezone
-from axes.models import AccessFailureLog
+from axes.models import AccessFailureLog, AccessLog
 
 from accounts.login_rate_limit import LoginRateLimitHandler
 
@@ -312,6 +312,15 @@ class LoginRateLimitTests(TestCase):
             )
             self.assertEqual(response.status_code, 302)
             self.assertIn("_auth_user_id", client.session)
+            self.assertTrue(
+                AccessLog.objects.filter(username=self.user.username).exists()
+            )
+            self.assertEqual(
+                LoginRateLimitHandler().get_failure_counts(
+                    response.wsgi_request, {"username": self.user.username}
+                ),
+                (0, 14),
+            )
 
             for attempt in range(4):
                 _, response = post_login(
