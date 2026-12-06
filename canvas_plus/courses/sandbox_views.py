@@ -174,8 +174,11 @@ def _recalculate(request, course_id):
     if current is None:
         return HttpResponseBadRequest("That change isn't possible in this sandbox.")
     _save_current(request, course_id, current)
-    return render(request, BODY_TEMPLATE, {**_results(starting, current),
-                                           **shown, "course": {"id": course_id}})
+    # A weight's arrows send each step, so the boxes I'm editing stay open for the next one
+    verb, _, target = action.partition("-")
+    edited = target if verb in {"rename", "weight"} else None
+    return render(request, BODY_TEMPLATE, {**_results(starting, current), **shown,
+                                           "edited": edited, "course": {"id": course_id}})
 
 
 @_login_required

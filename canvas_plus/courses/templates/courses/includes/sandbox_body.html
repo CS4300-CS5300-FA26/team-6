@@ -48,10 +48,11 @@
             Turn {% if group.category.counts %}off{% else %}on{% endif %}
           </button>
         </div>
-        {# Folded away until I want it; a refused edit opens it with the reason. Like the Max #}
-        {# box, each box sends when I leave it, and goes back to the value in use if refused. #}
+        {# Folded away until I want it; it stays open after an edit, and a refused edit opens it #}
+        {# with the reason. Like the Max box, each box sends when I leave it or click its #}
+        {# arrows, and goes back to the value in use if refused. #}
         {% with problem=edit_problem %}
-        <details class="sandbox-edit"{% if problem.category == group.category.id %} open{% endif %}>
+        <details class="sandbox-edit"{% if problem.category == group.category.id or edited == group.category.id %} open{% endif %}>
           <summary>Edit {{ group.category.name }}</summary>
           {% if problem.category == group.category.id %}<p role="alert" class="sandbox-problem">{{ problem.message }}</p>{% endif %}
           <label>Name
