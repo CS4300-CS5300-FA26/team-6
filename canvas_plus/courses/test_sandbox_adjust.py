@@ -615,3 +615,84 @@ class SliderStepTests(AdjustSandboxTestCase):
 
         self.assertEqual(steps, {"Quiz 1": "any", "Quiz 2": "any", "Quiz 3": "1",
                                  "Quiz 4": "1", "Bonus": "any", "Extra": "1"})
+
+
+def score_problem(top):
+    """What I'm told when a typed score isn't valid for a slider reaching this top."""
+    return f"Scores must be a number from 0 to {top}, with at most 2 decimal places."
+
+
+@pytest.mark.integration
+@patch("courses.views.list_courses", return_value=[CURRENT_COURSE])
+class TypedScoreTests(AdjustSandboxTestCase):
+    """I can type an exact score when a slider can't land on it."""
+
+    def score_box(self, response, name):
+        """The box for typing one assignment's score, or None when it has none."""
+        page = BeautifulSoup(response.content, "html.parser")
+        return page.find("input", attrs={"aria-label": f"Type a score for {name}"})
+
+    def test_typing_a_score_moves_the_slider_and_my_grade(self, _list_courses):
+        """Typing 150.5 for the final and leaving the box puts the slider and grade there."""
+        page = self.client.get(self.url)
+        box = self.score_box(page, "Final")
+        self.assertIsNotNone(box, "No box to type the final's score")
+        self.assertEqual((box.get("name"), box.get("value")), ("typed-12", "200"))
+        self.assertEqual((box.get("hx-post"), box.get("hx-target"), box.get("hx-trigger"),
+                          box.get("hx-disabled-elt")),
+                         (self.url, "#sandbox", "change", "#sandbox-form button"))
+        self.assertIn('"type-12"', box.get("hx-vals", ""))
+
+        response = self.click(page, "type-12", {"typed-12": "150.5"})
+
+        final = self.slider(response, "Final")
+        self.assertEqual((final["value"], final["step"]), ("150.5", "any"))
+        self.assertEqual(self.score_box(response, "Final")["value"], "150.5")
+        # Exams (86 + 150.5) of 300 is 78.83%: 0.78833 * 60 + 0.90 * 40 = 83.3
+        self.assertEqual(self.grade(response), "83.3%")
+
+    def test_a_typed_score_can_be_zero_or_the_top(self, _list_courses):
+        """0 and the slider's top are fine, and Canvas's 12 of 10 can be typed back."""
+        page = self.client.get(self.url)
+
+        self.assertEqual(self.slider(self.click(page, "type-12", {"typed-12": "0"}),
+                                     "Final")["value"], "0")
+        self.assertEqual(self.slider(self.click(page, "type-12", {"typed-12": " 200 "}),
+                                     "Final")["value"], "200")
+        self.canvas_groups.return_value = EXTRA_CREDIT_GROUPS
+        unlocked = self.click(self.client.get(self.url), "unlock-21")
+        self.assertEqual(self.slider(self.click(unlocked, "type-21", {"typed-21": "12"}),
+                                     "HW 1")["value"], "12")
+
+    def test_a_bad_typed_score_says_why_and_keeps_my_score(self, _list_courses):
+        """Anything but a number from 0 to the slider's top, to 2 decimals, is refused."""
+        page = self.client.get(self.url)
+
+        for typed in ("", " ", "k", "1,000", "1_000", "1e3", "١٢", "nan", "inf", "-1",
+                      "200.01", "9.999"):
+            with self.subTest(typed=typed):
+                response = self.click(page, "type-12", {"typed-12": typed})
+
+                final = self.slider(response, "Final")
+                self.assertEqual(final["value"], "200")
+                self.assertEqual(alerts(final.find_parent(class_="sandbox-assignment")),
+                                 [score_problem(200)])
+
+    def test_the_message_names_the_real_top(self, _list_courses):
+        """When Canvas gave me 12 of 10, the slider's top is 12, and the message says so."""
+        self.canvas_groups.return_value = EXTRA_CREDIT_GROUPS
+        unlocked = self.click(self.client.get(self.url), "unlock-21")
+
+        response = self.click(unlocked, "type-21", {"typed-21": "12.01"})
+
+        box = self.slider(response, "HW 1").find_parent(class_="sandbox-assignment")
+        self.assertEqual(alerts(box), [score_problem(12)])
+
+    def test_only_movable_assignments_have_a_box(self, _list_courses):
+        """Locked, excused, and turned-off assignments show their score but can't be typed."""
+        page = self.client.get(self.url)
+
+        for name in ("Midterm", "HW 2", "Reading log"):
+            with self.subTest(name=name):
+                self.assertIsNone(self.score_box(page, name))
+        self.assertEqual(self.post({"typed-11": "50", "action": "type-11"}).status_code, 400)
