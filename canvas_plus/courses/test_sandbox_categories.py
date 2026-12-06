@@ -20,10 +20,8 @@ NOT_NAMES = ("", "   ", "x" * 81, "Lab\x00s", "Lab\x07s")
 STARTING_GRADE = "93.2%"
 
 
-@pytest.mark.integration
-@patch("courses.views.list_courses", return_value=[CURRENT_COURSE])
-class AddCategoryTests(AdjustSandboxTestCase):
-    """I can add the categories my syllabus has, at the weight it gives them."""
+class CategoryTestCase(AdjustSandboxTestCase):
+    """A grade sandbox with ways to set up and read its categories."""
 
     def add_category(self, response, name, weight=None):
         """Type a category into the Add category boxes and click Add category."""
@@ -51,6 +49,12 @@ class AddCategoryTests(AdjustSandboxTestCase):
         add_box = BeautifulSoup(response.content, "html.parser").find(id="add-category")
         self.assertIsNotNone(add_box, "No Add category boxes")
         return add_box
+
+
+@pytest.mark.integration
+@patch("courses.views.list_courses", return_value=[CURRENT_COURSE])
+class AddCategoryTests(CategoryTestCase):
+    """I can add the categories my syllabus has, at the weight it gives them."""
 
     def test_a_category_i_add_counts_with_its_weight(self, _list_courses):
         """Participation at 10% with a full-marks assignment in it raises my grade by 10."""
@@ -164,3 +168,121 @@ class AddCategoryTests(AdjustSandboxTestCase):
         response = self.add_category(page, "Exams", "100")
 
         self.assertEqual(self.category_names(response), ["Exams"])
+
+
+@pytest.mark.integration
+@patch("courses.views.list_courses", return_value=[CURRENT_COURSE])
+class EditCategoryTests(CategoryTestCase):
+    """I can rename, reweight, or turn off a category to match my syllabus."""
+
+    def box(self, response, name):
+        """One of the edit boxes, like name-1 or weight-1, in a response."""
+        found = BeautifulSoup(response.content, "html.parser").find("input", attrs={"name": name})
+        self.assertIsNotNone(found, f"No {name} box")
+        return found
+
+    def assert_frozen(self, exams):
+        """Nothing in a turned-off category can be tried, changed, or added to."""
+        for slider in exams.find_all("input", type="range"):
+            self.assertTrue(slider.has_attr("disabled"), f"{slider['aria-label']} can still move")
+            self.assertIsNone(slider.get("name"), f"{slider['aria-label']} still sends a score")
+        actions = [button["value"] for button in exams.find_all("button", attrs={"name": "action"})]
+        self.assertEqual(actions, ["category_on-1"])
+        for box in ("typed-12", "max-12", "new-1-name"):
+            self.assertIsNone(exams.find("input", attrs={"name": box}), f"{box} is still there")
+
+    def test_rename_shows_the_new_name(self, _list_courses):
+        """A new name shows everywhere, and changing only its case is fine."""
+        page = self.client.get(self.url)
+        for name in ("Tests", "EXAMS"):
+            with self.subTest(name=name):
+                response = self.click(page, "rename-1", {"name-1": name})
+
+                self.assertEqual(self.category_names(response), [name, "Homework"])
+                self.assertEqual(self.box(response, "name-1")["value"], name)
+                self.assertContains(response, f"Add a made-up assignment to {name}")
+
+    def test_a_bad_rename_says_why_and_keeps_the_old_name(self, _list_courses):
+        """A name that's blank, too long, hidden, or another category's isn't used."""
+        page = self.client.get(self.url)
+        taken = "There's already a category called Homework."
+        for name, problem in ([(name, NAME_PROBLEM) for name in NOT_NAMES]
+                              + [("Homework", taken), (" homework ", taken)]):
+            with self.subTest(name=name):
+                response = self.click(page, "rename-1", {"name-1": name})
+
+                self.assertEqual(self.category_names(response), ["Exams", "Homework"])
+                exams = self.category(response, "Exams")
+                self.assertEqual(alerts(exams), [problem])
+                self.assertTrue(exams.find("details").has_attr("open"), "The reason is folded away")
+                self.assertEqual(self.box(response, "name-1")["value"], "Exams")
+
+    def test_changing_the_weight_changes_my_grade(self, _list_courses):
+        """At 0%, exams count for nothing, so my grade is homework's: 18 of 20 is 90%."""
+        response = self.click(self.client.get(self.url), "weight-1", {"weight-1": "0"})
+
+        self.assertEqual(self.grade(response), "90%")
+        self.assertIn("Weight 0%", self.category(response, "Exams").get_text(" "))
+        self.assertEqual(self.box(response, "weight-1")["value"], "0")
+
+    def test_a_bad_weight_says_why_and_keeps_the_old_weight(self, _list_courses):
+        """A weight must be a plain number from 0 to 100, as when adding a category."""
+        page = self.client.get(self.url)
+        for weight in NOT_WEIGHTS:
+            with self.subTest(weight=weight):
+                response = self.click(page, "weight-1", {"weight-1": weight})
+
+                self.assertEqual(alerts(self.category(response, "Exams")), [WEIGHT_PROBLEM])
+                self.assertEqual(self.box(response, "weight-1")["value"], "60")
+                self.assertEqual(self.grade(response), STARTING_GRADE)
+
+    def test_total_points_course_has_no_weight_boxes(self, _list_courses):
+        """Weights don't count, so only the name can be edited."""
+        self.canvas_grade.return_value = {**CANVAS_GRADE, "apply_assignment_group_weights": False}
+        page = BeautifulSoup(self.client.get(self.url).content, "html.parser")
+
+        self.assertIsNotNone(page.find("input", attrs={"name": "name-1"}), "No name box")
+        self.assertIsNone(page.find("input", attrs={"name": "weight-1"}), "A weight box shows")
+
+    def test_turning_off_a_category_greys_it_and_leaves_it_out(self, _list_courses):
+        """With exams off, my grade is homework's: 18 of 20 is 90%."""
+        response = self.click(self.client.get(self.url), "category_off-1")
+
+        exams = self.category(response, "Exams")
+        self.assertIn("is-off", exams["class"])
+        self.assertIn("Turned off: not counted", exams.get_text(" "))
+        self.assertIsNotNone(exams.find("button", attrs={"aria-label": "Turn on the Exams category"}))
+        self.assert_frozen(exams)
+        self.assertEqual(self.grade(response), "90%")
+
+    def test_a_turned_off_category_ignores_changes_sent_anyway(self, _list_courses):
+        """The page offers nothing to change, and the server refuses it too."""
+        self.click(self.client.get(self.url), "category_off-1")
+
+        self.assertEqual(self.grade(self.post({"score-12": "0"})), "90%")
+        for data in ({"action": "unlock-11"}, {"action": "reset-12"},
+                     {"new-1-name": "Quiz", "new-1-points": "10", "action": "add-1"},
+                     {"action": "rename-999"}, {"action": "weight-999"},
+                     {"action": "category_off-999"}, {"action": "category_on-999"}):
+            with self.subTest(data=data):
+                self.assertEqual(self.post(data).status_code, 400)
+
+    def test_turning_a_category_back_on_keeps_assignments_i_turned_off(self, _list_courses):
+        """The final I turned off stays off: exams 86 of 100, so 0.86 * 60 + 0.90 * 40 = 87.6."""
+        response = self.click(self.client.get(self.url), "off-12")
+        response = self.click(response, "category_off-1")
+
+        response = self.click(response, "category_on-1")
+
+        self.assertEqual(self.grade(response), "87.6%")
+        final = self.slider(response, "Final")
+        self.assertIn("Turn on Final", final.find_parent(class_="sandbox-assignment").decode())
+        self.assertFalse(final.has_attr("name"), "The final was turned back on")
+
+    def test_turning_off_every_category_shows_a_dash(self, _list_courses):
+        """With nothing counted there's no grade, as when every assignment is off."""
+        response = self.click(self.client.get(self.url), "category_off-1")
+
+        response = self.click(response, "category_off-2")
+
+        self.assertEqual(self.grade(response), "—")
