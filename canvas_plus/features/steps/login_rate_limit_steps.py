@@ -1,5 +1,6 @@
 """Steps for the shared student/admin login rate-limit journey."""
-# Step sentences document their functions; Behave invokes the decorated callables.
+# Behave dynamically invokes decorated steps; pylint cannot infer its decorators
+# or the runtime attributes Behave adds to context. Step sentences serve as docs.
 # pylint: disable=not-callable,missing-function-docstring,no-member
 from datetime import timedelta
 from unittest.mock import patch
