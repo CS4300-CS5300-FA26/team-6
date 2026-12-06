@@ -493,6 +493,23 @@ class DeleteCategoryTests(CategoryTestCase):
         response = self.add_category(response, "Finals", "100")
         self.assertEqual(self.category_names(response), ["Finals"])
 
+    def test_a_deleted_canvas_category_keeps_its_place_in_the_limit(self, _list_courses):
+        """A reset can bring a deleted Canvas category back, so it still counts toward 15."""
+        response = self.click(self.client.get(self.url), "move-11", {"move-11": "2"})
+        response = self.click(response, "move-12", {"move-12": "2"})
+        response = self.click(response, "delete_category-1")
+        for number in range(13):  # Homework, deleted Exams, and 13 more make 15
+            response = self.add_category(response, f"Category {number}", "0")
+
+        self.assertEqual(len(self.category_names(response)), 14)
+        self.assertContains(response, LIMIT)
+        self.assertContains(response, "Canvas categories you deleted still count, "
+                                      "since resetting an assignment can bring them back.")
+        self.assertIsNone(BeautifulSoup(response.content, "html.parser").find(id="add-category"))
+
+        response = self.click(response, "reset-12")
+        self.assertEqual(len(self.category_names(response)), 15)
+
     def test_a_restored_category_keeps_names_unique(self, _list_courses):
         """If I've since added my own Exams, Canvas's comes back as Exams (Canvas)."""
         response = self.click(self.client.get(self.url), "move-11", {"move-11": "2"})
