@@ -43,6 +43,8 @@ else:
 # Retrieve hostname from environment variable, default to localhost and
 ALLOWED_HOSTS = env.list('DJANGO_ALLOWED_HOSTS', default=['localhost', '127.0.0.1'])
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+HEROKU_TRUSTED_INGRESS = env.bool("HEROKU_TRUSTED_INGRESS", default=False)
+AXES_CLIENT_IP_CALLABLE = "accounts.login_client_ip.get_client_ip"
 
 # Origins (with scheme) allowed to submit POSTs, needed behind an HTTPS proxy.
 CSRF_TRUSTED_ORIGINS = env.list('DJANGO_CSRF_TRUSTED_ORIGINS', default=[])
