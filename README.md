@@ -469,3 +469,7 @@ Nathan Hinebaugh used ChatGPT to assist with implementation planning, Django sea
 #### Calendar Feed Generation
 
 Stephen Tovar used copilot to assist with creating the .ics serialization and calendar feed end point.
+
+#### Keep the calendar feed current (issue 46)
+
+Joshua Douglas directed verification that the next feed refresh reflects added, edited, and removed deadlines and study sessions. The Qwen4 35B A3B local model (via OpenCode) drafted the pytest tests, Behave acceptance scenarios, and documentation updates, and Claude Code reviewed the changes.
