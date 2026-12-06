@@ -65,8 +65,8 @@
             <label>Weight (%)
               {# Arrow clicks each count as a change, so the box waits for a 0.3 s pause and sends the #}
               {# final number; redrawing between quick clicks put the next click on a new box. The #}
-              {# id lets htmx give the cursor back to the redrawn box. A button clicked within #}
-              {# 0.3 s of a change redraws first, and the box shows the weight in use again. #}
+              {# id lets htmx give the cursor back to the redrawn box. A click within the 0.3 s #}
+              {# still keeps the weight: every click sends this box, and the server applies it. #}
               <input type="number" id="weight-{{ group.category.id }}" name="weight-{{ group.category.id }}" min="0" max="100" step="any" value="{{ group.category.weight|exact }}"
                      aria-label="Weight for {{ group.category.name }}"
                      hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML" hx-disabled-elt="#sandbox-form button"

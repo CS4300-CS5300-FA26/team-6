@@ -195,10 +195,30 @@ def _adjusted_category(sandbox, verb, target, data):
                                         for found in sandbox.categories])
 
 
+def _with_sent_weights(sandbox, data):
+    """My sandbox with any weight I changed but whose box hadn't sent it yet.
+
+    A weight box waits 0.3 s before sending, and every click sends the boxes too, so a click
+    in that pause keeps the new weight. One that isn't valid is left for its box to explain.
+    """
+    if not sandbox.weighted:
+        return sandbox
+    categories = []
+    for category in sandbox.categories:
+        try:
+            weight = WeightField().clean(data.get(f"weight-{category.id}"))
+        except forms.ValidationError:
+            weight = category.weight
+        categories.append(category if weight == category.weight
+                          else replace(category, weight=weight))
+    return replace(sandbox, categories=categories)
+
+
 def adjusted(starting, current, action, data):
     """My sandbox after one click, or None for an action the sandbox can't do."""
     if action == "reset-all":
         return starting
+    current = _with_sent_weights(current, data)
     if action == "new-category":
         return _with_category(starting, current, data)
     if action in MODES:
