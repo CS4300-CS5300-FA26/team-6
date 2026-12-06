@@ -21,6 +21,7 @@ class LoginRateLimitTests(TestCase):
     """Login limits apply across the student and admin authentication flows."""
 
     def setUp(self):
+        self.next_address = 1
         self.user = get_user_model().objects.create_user(
             username="shared-account",
             password="s3cure-Pass-99",
@@ -79,86 +80,91 @@ class LoginRateLimitTests(TestCase):
 
         self.assertNotIn("_auth_user_id", client.session)
 
-    def test_limited_and_failed_logins_are_indistinguishable(self):  # pylint: disable=too-many-locals
+    def _post_login(self, path, username, password):
+        """Submit credentials from a unique deterministic test IP."""
+        address = f"203.0.113.{self.next_address}"
+        self.next_address += 1
+        client = Client()
+        response = client.post(
+            path,
+            {"username": username, "password": password},
+            REMOTE_ADDR=address,
+        )
+        return client, response
+
+    def _failure_signature(self, response):
+        """Assert and describe the exact generic failed-login response."""
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNotNone(response.context)
+        self.assertContains(response, LOGIN_FAILURE_MESSAGE)
+        form = response.context["form"]
+        self.assertEqual(tuple(form.non_field_errors()), (LOGIN_FAILURE_MESSAGE,))
+        self.assertFalse(any(field != "__all__" for field in form.errors))
+        return (
+            response.status_code,
+            tuple(template.name for template in response.templates),
+            tuple(form.non_field_errors()),
+        )
+
+    def _assert_failed_login(self, path, username, password):
+        """Assert credentials fail without creating an authenticated session."""
+        client, response = self._post_login(path, username, password)
+        self.assertNotIn("_auth_user_id", client.session)
+        return self._failure_signature(response)
+
+    def test_limited_and_failed_logins_are_indistinguishable(self):
         """Every failed or limited login displays the same exact message."""
         login_paths = ["/accounts/login/", reverse("admin:login")]
-        addresses = (f"203.0.113.{octet}" for octet in range(1, 100))
-
-        def post_login(path, username, password):
-            client = Client()
-            response = client.post(
-                path,
-                {"username": username, "password": password},
-                REMOTE_ADDR=next(addresses),
-            )
-            return client, response
-
-        def failure_signature(response):
-            self.assertEqual(response.status_code, 200)
-            self.assertIsNotNone(response.context)
-            self.assertContains(response, LOGIN_FAILURE_MESSAGE)
-            form = response.context["form"]
-            self.assertEqual(
-                tuple(form.non_field_errors()), (LOGIN_FAILURE_MESSAGE,)
-            )
-            self.assertFalse(
-                any(field != "__all__" for field in form.errors)
-            )
-            return (
-                response.status_code,
-                tuple(template.name for template in response.templates),
-                tuple(form.non_field_errors()),
-            )
-
         baselines = {}
+
         for login_path in login_paths:
-            existing_client, existing_response = post_login(
+            existing = self._assert_failed_login(
                 login_path, self.user.username, "wrong-password"
             )
-            unknown_client, unknown_response = post_login(
+            unknown = self._assert_failed_login(
                 login_path, "unknown-account", "wrong-password"
             )
-            blank_client, blank_response = post_login(login_path, "", "wrong-password")
-
-            self.assertNotIn("_auth_user_id", existing_client.session)
-            self.assertNotIn("_auth_user_id", unknown_client.session)
-            self.assertNotIn("_auth_user_id", blank_client.session)
-
-            existing_signature = failure_signature(existing_response)
-            unknown_signature = failure_signature(unknown_response)
-            blank_signature = failure_signature(blank_response)
-            self.assertEqual(existing_signature, unknown_signature)
-            self.assertEqual(existing_signature, blank_signature)
+            blank = self._assert_failed_login(login_path, "", "wrong-password")
+            self.assertEqual(existing, unknown)
+            self.assertEqual(existing, blank)
             baselines[login_path] = {
-                "existing": existing_signature,
-                "unknown": unknown_signature,
+                "existing": existing,
+                "unknown": unknown,
             }
 
         for attempt in range(3):
             login_path = login_paths[attempt % len(login_paths)]
-            client, response = post_login(
-                login_path, self.user.username, "wrong-password"
+            self.assertEqual(
+                self._assert_failed_login(
+                    login_path, self.user.username, "wrong-password"
+                ),
+                baselines[login_path]["existing"],
             )
-            self.assertNotIn("_auth_user_id", client.session)
-            self.assertEqual(failure_signature(response), baselines[login_path]["existing"])
 
         for login_path in login_paths:
-            client, response = post_login(
-                login_path, self.user.username, "s3cure-Pass-99"
+            self.assertEqual(
+                self._assert_failed_login(
+                    login_path, self.user.username, "s3cure-Pass-99"
+                ),
+                baselines[login_path]["existing"],
             )
-            self.assertNotIn("_auth_user_id", client.session)
-            self.assertEqual(failure_signature(response), baselines[login_path]["existing"])
 
         for attempt in range(3):
             login_path = login_paths[attempt % len(login_paths)]
-            client, response = post_login(login_path, "unknown-account", "wrong-password")
-            self.assertNotIn("_auth_user_id", client.session)
-            self.assertEqual(failure_signature(response), baselines[login_path]["unknown"])
+            self.assertEqual(
+                self._assert_failed_login(
+                    login_path, "unknown-account", "wrong-password"
+                ),
+                baselines[login_path]["unknown"],
+            )
 
         for login_path in login_paths:
-            client, response = post_login(login_path, "unknown-account", "wrong-password")
-            self.assertNotIn("_auth_user_id", client.session)
-            self.assertEqual(failure_signature(response), baselines[login_path]["unknown"])
+            self.assertEqual(
+                self._assert_failed_login(
+                    login_path, "unknown-account", "wrong-password"
+                ),
+                baselines[login_path]["unknown"],
+            )
 
     def test_cooloff_blocks_without_extending_and_expires(self):
         """A blocked attempt cannot extend the fixed cool-off deadline."""
