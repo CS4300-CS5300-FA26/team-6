@@ -564,3 +564,28 @@ class DrawnNumberTests(AdjustSandboxTestCase):
         self.assertEqual(final["max"], "200")
         self.assertEqual(alerts(final.find_parent(class_="sandbox-assignment")), [MAX_PROBLEM])
         self.assertEqual(self.grade(self.click(refused, "reset-all")), "93.2%")
+
+
+@pytest.mark.integration
+@patch("courses.views.list_courses", return_value=[CURRENT_COURSE])
+class OneClickAtATimeTests(AdjustSandboxTestCase):
+    """Clicks are never cancelled or doubled, however fast I type, drag, or click."""
+
+    def test_only_sliders_recalculate_as_i_go(self, _list_courses):
+        """Typing in a Max or Add box sends nothing until I leave the box or click Add."""
+        form = BeautifulSoup(self.client.get(self.url).content, "html.parser").find(
+            "form", id="sandbox-form")
+
+        self.assertEqual(form.get("hx-trigger"), "input[target.type=='range'] delay:150ms")
+
+    def test_every_click_greys_out_every_button_until_it_finishes(self, _list_courses):
+        """A double-click or a fast second click can't send a second change mid-request."""
+        form = BeautifulSoup(self.client.get(self.url).content, "html.parser").find(
+            "form", id="sandbox-form")
+        controls = (form.find_all("button", attrs={"name": "action"})
+                    + form.find_all("input", attrs={"hx-post": True}))
+
+        self.assertGreater(len(controls), 10)
+        for control in controls:
+            with self.subTest(control=control.get("value") or control.get("name")):
+                self.assertEqual(control.get("hx-disabled-elt"), "#sandbox-form button")
