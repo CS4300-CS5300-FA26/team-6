@@ -4,6 +4,10 @@ from django.contrib.auth import get_user_model
 from django.test import Client, TestCase
 from django.urls import reverse
 
+LOGIN_FAILURE_MESSAGE = (
+    "Unable to sign in. Check your username and password, or try again later."
+)
+
 
 @pytest.mark.integration
 class LoginRateLimitTests(TestCase):
@@ -69,7 +73,7 @@ class LoginRateLimitTests(TestCase):
         self.assertNotIn("_auth_user_id", client.session)
 
     def test_limited_and_failed_logins_are_indistinguishable(self):
-        """Existing, unknown, and limited usernames have generic failure responses."""
+        """Every failed or limited login displays the same exact message."""
         login_paths = ["/accounts/login/", reverse("admin:login")]
         addresses = (f"203.0.113.{octet}" for octet in range(1, 100))
 
@@ -85,10 +89,18 @@ class LoginRateLimitTests(TestCase):
         def failure_signature(response):
             self.assertEqual(response.status_code, 200)
             self.assertIsNotNone(response.context)
+            self.assertContains(response, LOGIN_FAILURE_MESSAGE)
+            form = response.context["form"]
+            self.assertEqual(
+                tuple(form.non_field_errors()), (LOGIN_FAILURE_MESSAGE,)
+            )
+            self.assertFalse(
+                any(field != "__all__" for field in form.errors)
+            )
             return (
                 response.status_code,
                 tuple(template.name for template in response.templates),
-                tuple(response.context["form"].non_field_errors()),
+                tuple(form.non_field_errors()),
             )
 
         baselines = {}
@@ -109,7 +121,7 @@ class LoginRateLimitTests(TestCase):
             unknown_signature = failure_signature(unknown_response)
             blank_signature = failure_signature(blank_response)
             self.assertEqual(existing_signature, unknown_signature)
-            self.assertEqual(existing_signature[:2], blank_signature[:2])
+            self.assertEqual(existing_signature, blank_signature)
             baselines[login_path] = {
                 "existing": existing_signature,
                 "unknown": unknown_signature,
