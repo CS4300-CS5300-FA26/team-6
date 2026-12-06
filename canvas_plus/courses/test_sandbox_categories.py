@@ -7,7 +7,7 @@ from bs4 import BeautifulSoup
 # Django's TestCase is 6 classes deep before the sandbox helpers start
 # pylint: disable=import-error,too-many-ancestors
 from courses.test_sandbox_adjust import NAME_PROBLEM, AdjustSandboxTestCase, alerts
-from courses.test_sandbox_views import CANVAS_GRADE
+from courses.test_sandbox_views import CANVAS_GRADE, GROUPS
 from courses.tests import CURRENT_COURSE
 
 LIMIT = "The limit is 15 categories."
@@ -375,3 +375,92 @@ class MoveAssignmentTests(CategoryTestCase):
                             ("unknown assignment", {"move-999": "1", "action": "move-999"})):
             with self.subTest(move=label):
                 self.assertEqual(self.post(data).status_code, 400)
+
+
+# Canvas's Quizzes category, with nothing in it yet
+EMPTY_QUIZZES = {"id": 3, "name": "Quizzes", "group_weight": 0, "rules": {}, "assignments": []}
+CANVAS_ASSIGNMENTS_INSIDE = ("Move its Canvas assignments out first, "
+                             "or turn the category off instead.")
+
+
+@pytest.mark.integration
+@patch("courses.views.list_courses", return_value=[CURRENT_COURSE])
+class DeleteCategoryTests(CategoryTestCase):
+    """I can delete a category my class doesn't have, after saying I'm sure."""
+
+    def delete_button(self, response, name):
+        """A category's Delete button in a response."""
+        page = BeautifulSoup(response.content, "html.parser")
+        button = page.find("button", attrs={"aria-label": f"Delete the {name} category"})
+        self.assertIsNotNone(button, f"No Delete button for {name}")
+        return button
+
+    def test_deleting_a_category_takes_its_made_up_assignments(self, _list_courses):
+        """Labs and its made-up lab go, and my grade is back where it started."""
+        response = self.add_category(self.client.get(self.url), "Labs", "20")
+        response = self.click(response, "add-added-1", {"new-added-1-name": "Lab 1",
+                                                        "new-added-1-points": "10"})
+        self.assertEqual(self.delete_button(response, "Labs")["hx-confirm"],
+                         "Delete Labs? Its made-up assignments go too.")
+
+        response = self.click(response, "delete_category-added-1")
+
+        self.assertEqual(self.category_names(response), ["Exams", "Homework"])
+        self.assertNotContains(response, "Lab 1")
+        self.assertEqual(self.grade(response), STARTING_GRADE)
+
+    def test_an_empty_canvas_category_comes_back_only_with_reset(self, _list_courses):
+        """Deleting Canvas's empty Quizzes says how to get it back, and Reset sandbox does."""
+        self.canvas_groups.return_value = [*GROUPS, EMPTY_QUIZZES]
+        page = self.client.get(self.url)
+        self.assertEqual(self.delete_button(page, "Quizzes")["hx-confirm"],
+                         "Delete Quizzes? Its made-up assignments go too. "
+                         "A Canvas category only comes back when you reset the sandbox.")
+
+        response = self.click(page, "delete_category-3")
+        self.assertEqual(self.category_names(response), ["Exams", "Homework"])
+
+        response = self.click(response, "reset-all")
+        self.assertEqual(self.category_names(response), ["Exams", "Homework", "Quizzes"])
+
+    def test_a_category_with_canvas_assignments_says_why_it_stays(self, _list_courses):
+        """Canvas assignments need a category, even ones I moved into a category I added."""
+        response = self.add_category(self.client.get(self.url), "Labs", "20")
+        response = self.click(response, "move-12", {"move-12": "added-1"})
+
+        for name, category_id in (("Exams", "1"), ("Labs", "added-1")):
+            with self.subTest(category=name):
+                refused = self.click(response, f"delete_category-{category_id}")
+
+                self.assertEqual(self.category_names(refused), ["Exams", "Homework", "Labs"])
+                category = self.category(refused, name)
+                self.assertEqual(alerts(category), [CANVAS_ASSIGNMENTS_INSIDE])
+                self.assertTrue(category.find("details").has_attr("open"),
+                                "The reason is folded away")
+        self.assertEqual(self.post({"action": "delete_category-999"}).status_code, 400)
+
+    def test_deleting_the_last_category_still_lets_me_add_one(self, _list_courses):
+        """With no categories left, the Add category boxes are still there."""
+        self.canvas_groups.return_value = [{**EMPTY_QUIZZES, "group_weight": 100}]
+
+        response = self.click(self.client.get(self.url), "delete_category-3")
+
+        self.assertEqual(self.category_names(response), [])
+        self.add_box(response)
+        response = self.add_category(response, "Finals", "100")
+        self.assertEqual(self.category_names(response), ["Finals"])
+
+    def test_resetting_an_assignment_brings_back_its_deleted_category(self, _list_courses):
+        """With exams emptied and deleted, resetting the final brings Exams back with it:
+        exams 200 of 200 and homework (18 + 86) of 120, so 1.0 * 60 + 0.86667 * 40 = 94.67."""
+        response = self.click(self.client.get(self.url), "move-11", {"move-11": "2"})
+        response = self.click(response, "move-12", {"move-12": "2"})
+        response = self.click(response, "delete_category-1")
+        self.assertEqual(self.category_names(response), ["Homework"])
+
+        response = self.click(response, "reset-12")
+
+        self.assertEqual(self.category_names(response), ["Exams", "Homework"])
+        self.assertIsNotNone(self.category(response, "Exams").find(
+            "input", attrs={"aria-label": "Score for Final"}), "Final isn't back in Exams")
+        self.assertEqual(self.grade(response), "94.67%")
