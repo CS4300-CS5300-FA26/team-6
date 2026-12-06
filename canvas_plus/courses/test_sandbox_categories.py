@@ -314,7 +314,8 @@ class MoveAssignmentTests(CategoryTestCase):
         so 0.86 * 60 + 0.99091 * 40 = 91.24."""
         response = self.move(self.client.get(self.url), 12, "2")
 
-        self.assertTrue(self.in_category(response, "Homework", "Final"), "Final isn't in Homework")
+        self.assertTrue(self.in_category(response, "Homework", "Final"),
+                        "Final isn't in Homework")
         self.assertFalse(self.in_category(response, "Exams", "Final"), "Final is still in Exams")
         self.assertIn("Moved", self.assignment(response, "Final").get_text(" "))
         self.assertEqual(self.grade(response), "91.24%")
@@ -334,7 +335,8 @@ class MoveAssignmentTests(CategoryTestCase):
 
         response = self.click(response, "reset-12")
 
-        self.assertTrue(self.in_category(response, "Exams", "Final"), "Final isn't back in Exams")
+        self.assertTrue(self.in_category(response, "Exams", "Final"),
+                        "Final isn't back in Exams")
         self.assertNotIn("Moved", self.assignment(response, "Final").get_text(" "))
         self.assertEqual(self.grade(response), STARTING_GRADE)
 
@@ -346,7 +348,8 @@ class MoveAssignmentTests(CategoryTestCase):
 
         final = self.slider(response, "Final")
         self.assertTrue(final.has_attr("disabled"), "The final can still move")
-        self.assertIsNone(self.assignment(response, "Final").find("select"), "It can still be moved")
+        self.assertIsNone(self.assignment(response, "Final").find("select"),
+                          "It can still be moved")
         self.assertEqual(self.grade(response), "86%")
 
     def test_a_locked_assignment_keeps_its_score_when_moved(self, _list_courses):
@@ -356,7 +359,8 @@ class MoveAssignmentTests(CategoryTestCase):
 
         midterm = self.slider(response, "Midterm")
         self.assertTrue(midterm.has_attr("disabled") and midterm["value"] == "86")
-        self.assertIn("Unlock it to try a score", self.assignment(response, "Midterm").get_text(" "))
+        midterm_box = self.assignment(response, "Midterm")
+        self.assertIn("Unlock it to try a score", midterm_box.get_text(" "))
         self.assertEqual(self.grade(response), "94.67%")
 
     def test_only_real_moves_are_made(self, _list_courses):

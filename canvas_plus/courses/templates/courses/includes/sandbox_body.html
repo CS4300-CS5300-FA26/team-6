@@ -71,6 +71,7 @@
                 {% if item.row.extra_credit %}<span class="sandbox-badge">Extra credit</span>{% endif %}
                 {% if item.row.status %}<span class="sandbox-badge">{{ item.row.status }}</span>{% endif %}
                 {% if item.row.made_up %}<span class="sandbox-badge">Made up</span>{% endif %}
+                {% if item.moved %}<span class="sandbox-badge">Moved</span>{% endif %}
                 {% if item.row.editable %}{% include "courses/includes/sandbox_changed.html" %}{% endif %}
               </div>
               <div class="sandbox-score">
@@ -111,6 +112,16 @@
                     Unlock it to try a score.
                   </p>
                 {% endif %}
+                {# Picking another category moves it right away; Reset puts it back #}
+                <label class="sandbox-max">Move to
+                  <select name="move-{{ item.row.assignment_id }}" aria-label="Move {{ item.row.name }} to another category"
+                          hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML" hx-disabled-elt="#sandbox-form button"
+                          hx-trigger="change" hx-vals='{"action": "move-{{ item.row.assignment_id }}"}'>
+                    {% for other in categories %}
+                      <option value="{{ other.category.id }}"{% if other.category.id == item.row.category %} selected{% endif %}>{{ other.category.name }}</option>
+                    {% endfor %}
+                  </select>
+                </label>
                 {% if item.row.counts %}
                   {# A click sends my current scores too, so the redrawn sandbox keeps them #}
                   <button type="button" class="button-secondary sandbox-action" name="action"

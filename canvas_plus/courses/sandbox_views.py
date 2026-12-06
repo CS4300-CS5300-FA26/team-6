@@ -106,10 +106,11 @@ def _results(starting, current):
                           rows, weighted=current.weighted)
     totals = category_totals(rows)
     tops = ceilings(starting.rows, rows)
-    starting_scores = {row.assignment_id: row.score for row in starting.rows}
+    started = {row.assignment_id: row for row in starting.rows}
     shown = [{"row": row, "ceiling": tops[row.assignment_id],
               "step": _slider_step(tops[row.assignment_id], row.score),
-              "changed": not row.made_up and row.score != starting_scores[row.assignment_id]}
+              "changed": not row.made_up and row.score != started[row.assignment_id].score,
+              "moved": not row.made_up and row.category != started[row.assignment_id].category}
              for row in rows]
     categories = []
     for category in current.categories:

@@ -175,14 +175,25 @@ def adjusted(starting, current, action, data):
     verb, _, target = action.partition("-")
     if verb in {"rename", "weight", *CATEGORY_ACTIONS}:
         return _adjusted_category(current, verb, target, data)
-    # A turned-off category's assignments can't change until it's back on
-    turned_on = [category for category in current.categories if category.counts]
-    rows = _adjusted_rows(turned_on, starting.rows, current.rows, action, data)
+    rows = _adjusted_rows(current, starting.rows, action, data)
     return None if rows is None else replace(current, rows=rows)
 
 
-def _adjusted_rows(turned_on, starting_rows, rows, action, data):
-    """My assignments after a click on one in a turned-on category, or None if it can't be."""
+def _move_changes(row, category_id, categories):
+    """Another category for an assignment, or None for one that's unknown or where it is."""
+    if category_id == row.category or category_id not in {found.id for found in categories}:
+        return None
+    return {"category": category_id}
+
+
+def _adjusted_rows(sandbox, starting_rows, action, data):
+    """My assignments after a click on one, or None if it can't be.
+
+    A turned-off category's assignments can't change until it's back on, though an
+    assignment can be moved into one.
+    """
+    turned_on = [category for category in sandbox.categories if category.counts]
+    rows = sandbox.rows
     verb, _, target = action.partition("-")
     if verb == "add":
         return _with_made_up(turned_on, rows, target, data)
@@ -193,6 +204,8 @@ def _adjusted_rows(turned_on, starting_rows, rows, action, data):
         return [row for row in rows if row is not clicked] if clicked.made_up else None
     if verb == "reset":
         changes = _reset_changes(clicked, starting_rows)
+    elif verb == "move":
+        changes = _move_changes(clicked, data.get(f"move-{target}"), sandbox.categories)
     elif verb == "max":
         changes = _max_changes(clicked, data.get(f"max-{target}"))
     elif verb == "type":
