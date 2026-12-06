@@ -4,7 +4,8 @@ from unittest.mock import patch
 import pytest
 from bs4 import BeautifulSoup
 
-# pylint: disable=import-error
+# Django's TestCase is 6 classes deep before the sandbox helpers start
+# pylint: disable=import-error,too-many-ancestors
 from courses.test_sandbox_adjust import NAME_PROBLEM, AdjustSandboxTestCase, alerts
 from courses.test_sandbox_views import CANVAS_GRADE
 from courses.tests import CURRENT_COURSE
@@ -251,7 +252,8 @@ class EditCategoryTests(CategoryTestCase):
         exams = self.category(response, "Exams")
         self.assertIn("is-off", exams["class"])
         self.assertIn("Turned off: not counted", exams.get_text(" "))
-        self.assertIsNotNone(exams.find("button", attrs={"aria-label": "Turn on the Exams category"}))
+        turn_on = exams.find("button", attrs={"aria-label": "Turn on the Exams category"})
+        self.assertIsNotNone(turn_on, "No Turn on button for Exams")
         self.assert_frozen(exams)
         self.assertEqual(self.grade(response), "90%")
 

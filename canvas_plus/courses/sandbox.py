@@ -1,5 +1,5 @@
 """The grade sandbox's math: a course grade from assignments a student can try scores on."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import ROUND_HALF_UP, Decimal
 
 
@@ -40,6 +40,7 @@ class SandboxCategory:
     drop_lowest: int = 0
     drop_highest: int = 0
     made_up: bool = False
+    counts: bool = True
 
 
 @dataclass(frozen=True)
@@ -49,6 +50,14 @@ class Sandbox:
     categories: list
     rows: list
     weighted: bool
+
+    def counted_rows(self):
+        """My assignments as the grade sees them: a turned-off category's count for nothing.
+
+        Each assignment keeps its own on or off, so turning the category back on keeps it.
+        """
+        off = {category.id for category in self.categories if not category.counts}
+        return [replace(row, counts=False) if row.category in off else row for row in self.rows]
 
 
 NOT_COUNTED = "Doesn't count toward your grade"

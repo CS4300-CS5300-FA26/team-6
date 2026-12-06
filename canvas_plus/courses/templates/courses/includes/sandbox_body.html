@@ -24,12 +24,38 @@
       Reset sandbox
     </button>
     {% for group in categories %}
-      <section class="sandbox-category" aria-labelledby="category-{{ group.category.id }}">
+      <section class="sandbox-category{% if not group.category.counts %} is-off{% endif %}" aria-labelledby="category-{{ group.category.id }}">
         <div class="sandbox-category-header">
           <h2 id="category-{{ group.category.id }}">{{ group.category.name }}</h2>
           {% include "courses/includes/sandbox_total.html" %}
           {% if weighted %}<p class="sandbox-weight">Weight {{ group.category.weight|score }}%</p>{% endif %}
+          <button type="button" class="button-secondary sandbox-action" name="action"
+                  value="category_{% if group.category.counts %}off{% else %}on{% endif %}-{{ group.category.id }}"
+                  aria-label="Turn {% if group.category.counts %}off{% else %}on{% endif %} the {{ group.category.name }} category"
+                  hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML" hx-disabled-elt="#sandbox-form button">
+            Turn {% if group.category.counts %}off{% else %}on{% endif %}
+          </button>
         </div>
+        {# Folded away until I want it; a refused edit opens it with the reason. Like the Max #}
+        {# box, each box sends when I leave it, and goes back to the value in use if refused. #}
+        {% with problem=edit_problem %}
+        <details class="sandbox-edit"{% if problem.category == group.category.id %} open{% endif %}>
+          <summary>Edit {{ group.category.name }}</summary>
+          {% if problem.category == group.category.id %}<p role="alert" class="sandbox-problem">{{ problem.message }}</p>{% endif %}
+          <label>Name
+            <input type="text" name="name-{{ group.category.id }}" maxlength="80" value="{{ group.category.name }}"
+                   hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML" hx-disabled-elt="#sandbox-form button"
+                   hx-trigger="change" hx-vals='{"action": "rename-{{ group.category.id }}"}'>
+          </label>
+          {% if weighted %}
+            <label>Weight (%)
+              <input type="number" name="weight-{{ group.category.id }}" min="0" max="100" step="any" value="{{ group.category.weight|exact }}"
+                     hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML" hx-disabled-elt="#sandbox-form button"
+                     hx-trigger="change" hx-vals='{"action": "weight-{{ group.category.id }}"}'>
+            </label>
+          {% endif %}
+        </details>
+        {% endwith %}
         {% if group.category.drop_lowest %}
           <p class="sandbox-note">Canvas drops your lowest {{ group.category.drop_lowest }} here, so your Canvas grade may leave one out.</p>
         {% endif %}
@@ -77,38 +103,41 @@
                   <p role="alert" class="sandbox-problem">{{ max_problem.message }}</p>
                 {% endif %}
               {% endif %}
-              {% if item.row.locked %}
-                <p class="sandbox-lock">
-                  {% if item.row.graded and not item.changed %}Locked at your Canvas score{% else %}Locked at your score{% endif %}.
-                  Unlock it to try a score.
-                </p>
-              {% endif %}
-              {% if item.row.counts %}
-                {# A click sends my current scores too, so the redrawn sandbox keeps them #}
+              {# A turned-off category's assignments wait, unchanged, until it's back on #}
+              {% if group.category.counts %}
+                {% if item.row.locked %}
+                  <p class="sandbox-lock">
+                    {% if item.row.graded and not item.changed %}Locked at your Canvas score{% else %}Locked at your score{% endif %}.
+                    Unlock it to try a score.
+                  </p>
+                {% endif %}
+                {% if item.row.counts %}
+                  {# A click sends my current scores too, so the redrawn sandbox keeps them #}
+                  <button type="button" class="button-secondary sandbox-action" name="action"
+                          value="{% if item.row.locked %}unlock{% else %}lock{% endif %}-{{ item.row.assignment_id }}"
+                          aria-label="{% if item.row.locked %}Unlock{% else %}Lock{% endif %} {{ item.row.name }}"
+                          hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML" hx-disabled-elt="#sandbox-form button">
+                    {% if item.row.locked %}Unlock{% else %}Lock{% endif %}
+                  </button>
+                {% endif %}
                 <button type="button" class="button-secondary sandbox-action" name="action"
-                        value="{% if item.row.locked %}unlock{% else %}lock{% endif %}-{{ item.row.assignment_id }}"
-                        aria-label="{% if item.row.locked %}Unlock{% else %}Lock{% endif %} {{ item.row.name }}"
+                        value="{% if item.row.counts %}off{% else %}on{% endif %}-{{ item.row.assignment_id }}"
+                        aria-label="{% if item.row.counts %}Turn off{% else %}Turn on{% endif %} {{ item.row.name }}"
                         hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML" hx-disabled-elt="#sandbox-form button">
-                  {% if item.row.locked %}Unlock{% else %}Lock{% endif %}
+                  {% if item.row.counts %}Turn off{% else %}Turn on{% endif %}
+                </button>
+                {# A made-up assignment has nothing in Canvas to go back to, so it's deleted instead #}
+                <button type="button" class="button-secondary sandbox-action" name="action"
+                        value="{% if item.row.made_up %}delete{% else %}reset{% endif %}-{{ item.row.assignment_id }}"
+                        aria-label="{% if item.row.made_up %}Delete{% else %}Reset{% endif %} {{ item.row.name }}"
+                        hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML" hx-disabled-elt="#sandbox-form button">
+                  {% if item.row.made_up %}Delete{% else %}Reset{% endif %}
                 </button>
               {% endif %}
-              <button type="button" class="button-secondary sandbox-action" name="action"
-                      value="{% if item.row.counts %}off{% else %}on{% endif %}-{{ item.row.assignment_id }}"
-                      aria-label="{% if item.row.counts %}Turn off{% else %}Turn on{% endif %} {{ item.row.name }}"
-                      hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML" hx-disabled-elt="#sandbox-form button">
-                {% if item.row.counts %}Turn off{% else %}Turn on{% endif %}
-              </button>
-              {# A made-up assignment has nothing in Canvas to go back to, so it's deleted instead #}
-              <button type="button" class="button-secondary sandbox-action" name="action"
-                      value="{% if item.row.made_up %}delete{% else %}reset{% endif %}-{{ item.row.assignment_id }}"
-                      aria-label="{% if item.row.made_up %}Delete{% else %}Reset{% endif %} {{ item.row.name }}"
-                      hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML" hx-disabled-elt="#sandbox-form button">
-                {% if item.row.made_up %}Delete{% else %}Reset{% endif %}
-              </button>
             </li>
           {% endfor %}
         </ul>
-        {% if not limit_reached %}
+        {% if not limit_reached and group.category.counts %}
           <fieldset class="sandbox-add">
             <legend>Add a made-up assignment to {{ group.category.name }}</legend>
             {# A refused add keeps what I typed here, so I only fix what's wrong #}

@@ -269,6 +269,16 @@ details[open] > summary.button-secondary { margin-bottom: 0.5rem; }
 .sandbox-assignment.is-graded { border-color: #284b6d; background: #f6f9fc; }
 .sandbox-assignment.is-off { border-style: dashed; background: #f5f8f6; color: #52615c; }
 .sandbox-assignment.is-off .sandbox-name { text-decoration: line-through; }
+.sandbox-category.is-off { border-style: dashed; }
+/* The Turn on button stays bright, so I can see how to bring the category back */
+.sandbox-category.is-off .sandbox-category-header > :not(.sandbox-action),
+.sandbox-category.is-off .sandbox-assignments { opacity: 0.6; }
+.sandbox-edit { margin: 0 0.75rem 0.75rem; }
+.sandbox-edit summary { cursor: pointer; font-weight: 700; }
+.sandbox-edit[open] { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
+.sandbox-edit summary { flex-basis: 100%; }
+.sandbox-edit input[type="text"] { width: 12rem; }
+.sandbox-edit input[type="number"] { width: 6rem; }
 .sandbox-assignment-top { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .sandbox-name { font-weight: 700; }
 .sandbox-badge { padding: 0.05rem 0.4rem; border: 1px solid #17324d; border-radius: 4px; font-size: 0.75rem; }

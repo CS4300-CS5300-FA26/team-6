@@ -28,9 +28,19 @@ def without_control_characters(text):
     return "".join(character for character in text or "" if not is_control_character(character))
 
 
-def same_name(name):
+def _same_name(name):
     """A name as I'd read it: case and extra spaces don't make two names different."""
     return " ".join(name.split()).casefold()
+
+
+def taken_by(name, names):
+    """The name already in use that reads the same as this one, or None."""
+    return next((taken for taken in names if _same_name(taken) == _same_name(name)), None)
+
+
+def taken_problem(taken):
+    """What to tell me when another category already has the name."""
+    return f"There's already a category called {taken}."
 
 
 class NameField(forms.CharField):
@@ -68,6 +78,13 @@ class PointsField(forms.FloatField):
             raise forms.ValidationError("Points must be more than 0.", code="min_value")
 
 
+class WeightField(PointsField):
+    """A category's weight: a plain number from 0 to 100 percent."""
+
+    def __init__(self):
+        super().__init__(top=100, zero_allowed=True)
+
+
 class MadeUpForm(forms.Form):
     """A made-up assignment to add to one category; its prefix names the category."""
 
@@ -85,11 +102,11 @@ class CategoryForm(forms.Form):
     """A category to add: a name no other category has, and a weight when weights count."""
 
     name = NameField()
-    weight = PointsField(top=100, zero_allowed=True)
+    weight = WeightField()
 
     def __init__(self, data, names, weighted):
         super().__init__(data, prefix="new-category")
-        self.names = {same_name(name): name for name in names}
+        self.names = names
         self.taken = None
         if not weighted:
             del self.fields["weight"]
@@ -97,7 +114,7 @@ class CategoryForm(forms.Form):
     def clean_name(self):
         """Two categories with one name couldn't be told apart in the sandbox."""
         name = self.cleaned_data["name"]
-        self.taken = self.names.get(same_name(name))
+        self.taken = taken_by(name, self.names)
         if self.taken:
             raise forms.ValidationError("That name is taken.", code="taken")
         return name
@@ -106,8 +123,7 @@ class CategoryForm(forms.Form):
         """What's wrong, in the order the boxes appear."""
         problems = []
         if "name" in self.errors:
-            problems.append(f"There's already a category called {self.taken}." if self.taken
-                            else NAME_PROBLEM)
+            problems.append(taken_problem(self.taken) if self.taken else NAME_PROBLEM)
         if "weight" in self.errors:
             problems.append(WEIGHT_PROBLEM)
         return problems

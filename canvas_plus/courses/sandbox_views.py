@@ -88,8 +88,10 @@ def _slider_step(ceiling, tried):
     return 1 if float(ceiling).is_integer() and float(tried).is_integer() else "any"
 
 
-def _total_text(total, rows):
+def _total_text(category, total, rows):
     """A category's points earned of points possible, as shown in its header."""
+    if not category.counts:
+        return "Turned off: not counted"
     if not rows:
         return "Empty: not counted"
     if total is None or not total[1]:
@@ -99,7 +101,7 @@ def _total_text(total, rows):
 
 def _results(starting, current):
     """The grade, category totals, and rows to show, marking rows I've changed."""
-    rows = current.rows
+    rows = current.counted_rows()
     grade = sandbox_grade({category.id: category.weight for category in current.categories},
                           rows, weighted=current.weighted)
     totals = category_totals(rows)
@@ -113,7 +115,7 @@ def _results(starting, current):
     for category in current.categories:
         in_category = [item for item in shown if item["row"].category == category.id]
         categories.append({"category": category, "rows": in_category,
-                           "total": _total_text(totals.get(category.id), in_category)})
+                           "total": _total_text(category, totals.get(category.id), in_category)})
     return {
         "sandbox_grade": "—" if grade is None else f"{score(grade)}%",
         "weighted": current.weighted,
@@ -134,10 +136,13 @@ def _recalculate(request, course_id):
     if saved is None:
         return HttpResponse(headers={"HX-Redirect": reverse("grade_sandbox", args=[course_id])})
     starting, current = saved
-    form = TriedScoresForm(request.POST, current.rows, ceilings(starting.rows, current.rows))
+    # Only assignments I can move take a score, so a turned-off category's sliders are ignored
+    counted = current.counted_rows()
+    form = TriedScoresForm(request.POST, counted, ceilings(starting.rows, counted))
     if not form.is_valid():
         return HttpResponseBadRequest("Each score must be a number from 0 to its max points.")
-    current = replace(current, rows=[replace(row, score=form.tried(row)) for row in current.rows])
+    current = replace(current, rows=[replace(row, score=form.tried(seen))
+                                     for row, seen in zip(current.rows, counted)])
     action = request.POST.get("action")
     if action is None:
         # A slider keeps nothing: a click sends every slider's value anyway, and a slow

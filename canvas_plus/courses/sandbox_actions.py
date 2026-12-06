@@ -4,13 +4,16 @@ from dataclasses import asdict, replace
 from django import forms
 
 from .sandbox import SandboxCategory, SandboxRow
-from .sandbox_forms import (MAX_PROBLEM, CategoryForm, MadeUpForm, PointsField,
-                            without_control_characters)
+from .sandbox_forms import (MAX_PROBLEM, NAME_PROBLEM, WEIGHT_PROBLEM, CategoryForm,
+                            MadeUpForm, NameField, PointsField, WeightField, taken_by,
+                            taken_problem, without_control_characters)
 from .templatetags.scores import exact
 
 # What each click changes on one assignment
 ACTIONS = {"lock": {"locked": True}, "unlock": {"locked": False},
            "off": {"counts": False}, "on": {"counts": True}}
+# What each click changes on one category
+CATEGORY_ACTIONS = {"category_off": {"counts": False}, "category_on": {"counts": True}}
 MAX_MADE_UP = 25
 MAX_CATEGORIES = 15
 
@@ -120,23 +123,71 @@ def _with_category(sandbox, data):
     return replace(sandbox, categories=[*sandbox.categories, added])
 
 
+def _edit_problem(category, message):
+    return Refused({"edit_problem": {"category": category.id, "message": message}})
+
+
+def _renamed(sandbox, category, value):
+    """A new name for a category, if it's valid and no other category has it."""
+    try:
+        name = NameField().clean(value)
+    except forms.ValidationError as error:
+        raise _edit_problem(category, NAME_PROBLEM) from error
+    taken = taken_by(name, [other.name for other in sandbox.categories if other is not category])
+    if taken:
+        raise _edit_problem(category, taken_problem(taken))
+    return {"name": name}
+
+
+def _reweighted(sandbox, category, value):
+    """A new weight for a category, or None when the course doesn't use weights."""
+    if not sandbox.weighted:
+        return None
+    try:
+        return {"weight": WeightField().clean(value)}
+    except forms.ValidationError as error:
+        raise _edit_problem(category, WEIGHT_PROBLEM) from error
+
+
+def _adjusted_category(sandbox, verb, target, data):
+    """My sandbox after a click on one category, or None for one it doesn't have."""
+    category = next((found for found in sandbox.categories if found.id == target), None)
+    if category is None:
+        return None
+    if verb == "rename":
+        changes = _renamed(sandbox, category, data.get(f"name-{target}"))
+    elif verb == "weight":
+        changes = _reweighted(sandbox, category, data.get(f"weight-{target}"))
+    else:
+        changes = CATEGORY_ACTIONS[verb]
+    if changes is None:
+        return None
+    return replace(sandbox, categories=[replace(found, **changes) if found is category else found
+                                        for found in sandbox.categories])
+
+
 def adjusted(starting, current, action, data):
     """My sandbox after one click, or None for an action the sandbox can't do."""
     if action == "reset-all":
         return starting
     if action == "new-category":
         return _with_category(current, data)
-    rows = _adjusted_rows(current.categories, starting.rows, current.rows, action, data)
+    verb, _, target = action.partition("-")
+    if verb in {"rename", "weight", *CATEGORY_ACTIONS}:
+        return _adjusted_category(current, verb, target, data)
+    # A turned-off category's assignments can't change until it's back on
+    turned_on = [category for category in current.categories if category.counts]
+    rows = _adjusted_rows(turned_on, starting.rows, current.rows, action, data)
     return None if rows is None else replace(current, rows=rows)
 
 
-def _adjusted_rows(categories, starting_rows, rows, action, data):
-    """My assignments after a click on one of them, or None for one the sandbox can't do."""
+def _adjusted_rows(turned_on, starting_rows, rows, action, data):
+    """My assignments after a click on one in a turned-on category, or None if it can't be."""
     verb, _, target = action.partition("-")
     if verb == "add":
-        return _with_made_up(categories, rows, target, data)
+        return _with_made_up(turned_on, rows, target, data)
     clicked = next((row for row in rows if str(row.assignment_id) == target), None)
-    if clicked is None:
+    if clicked is None or clicked.category not in {category.id for category in turned_on}:
         return None
     if verb == "delete":
         return [row for row in rows if row is not clicked] if clicked.made_up else None
