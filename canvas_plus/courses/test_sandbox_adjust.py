@@ -10,13 +10,15 @@ from django.urls import reverse
 from courses.test_sandbox_views import CANVAS_GRADE, GROUPS, canvas_assignment
 from courses.tests import CURRENT_COURSE, ConnectedStudentTestCase
 
-MAX_PROBLEM = "Max points must be a number more than 0 and up to 10,000."
+MAX_PROBLEM = ("Max points must be a number more than 0 and up to 10,000, "
+               "with at most 2 decimal places.")
 NAME_PROBLEM = "Give it a name of 1 to 80 characters."
-POINTS_PROBLEM = "Points must be a number more than 0 and up to 10,000."
+POINTS_PROBLEM = ("Points must be a number more than 0 and up to 10,000, "
+                  "with at most 2 decimal places.")
 # Typed into a points or max box: blank, letters, commas, Python-only number forms,
-# other scripts' digits, and numbers out of range
+# other scripts' digits, numbers out of range, and more than 2 decimal places
 NOT_PLAIN_NUMBERS_IN_RANGE = ("", " ", "k", "1,000", "1_000", "1e3", "١٢", "0x10", "50%",
-                              "nan", "inf", "0", "-5", "10000.01")
+                              "nan", "inf", "0", "-5", "10000.01", "9.999", "0.001")
 
 
 def alerts(element):
@@ -59,6 +61,18 @@ class AdjustSandboxTestCase(ConnectedStudentTestCase):
         grade = BeautifulSoup(response.content, "html.parser").find(id="sandbox-grade")
         self.assertIsNotNone(grade, "No sandbox grade in the response")
         return grade.get_text(strip=True)
+
+    def click(self, response, action, typed=None):
+        """Click a button on a drawn sandbox: htmx sends every field the page drew, as drawn,
+        with anything I typed into a box."""
+        form = BeautifulSoup(response.content, "html.parser").find("form", id="sandbox-form")
+        self.assertIsNotNone(form, "No sandbox form to click in")
+        drawn = {field["name"]: field.get("value", "") for field in form.find_all("input")
+                 if field.get("name") and not field.has_attr("disabled")
+                 and (field.get("type") != "checkbox" or field.has_attr("checked"))}
+        clicked = self.post({**drawn, **(typed or {}), "action": action})
+        self.assertEqual(clicked.status_code, 200, f"{action} was refused")
+        return clicked
 
 
 @pytest.mark.integration
@@ -517,3 +531,36 @@ class ButtonLabelTests(AdjustSandboxTestCase):
             ["Unlock Midterm", "Lock Final", "Turn off Final", "Turn on HW 2", "Reset Final",
              "Add a made-up assignment to Exams"])
         self.assertEqual(added.get("delete-made-up-1"), "Delete Final project")
+
+
+@pytest.mark.integration
+@patch("courses.views.list_courses", return_value=[CURRENT_COURSE])
+class DrawnNumberTests(AdjustSandboxTestCase):
+    """The page draws exactly the numbers the server has, so a click never sends back too much."""
+
+    def test_canvas_decimals_come_back_exactly_on_every_click(self, _list_courses):
+        """A quiz scored 10.6667 of 10 and an assignment worth 2.375 survive unlock, lock, reset."""
+        self.canvas_groups.return_value = [{
+            "id": 2, "name": "Homework", "group_weight": 100, "rules": {}, "assignments": [
+                canvas_assignment(21, "Quiz 1", 10, score=10.6667),
+                canvas_assignment(22, "Quiz 2", 2.375)]}]
+        page = self.client.get(self.url)
+        quiz_2 = self.slider(page, "Quiz 2")
+        self.assertEqual((quiz_2["value"], quiz_2["max"]), ("2.375", "2.375"))
+
+        unlocked = self.click(page, "unlock-21")
+
+        quiz_1 = self.slider(unlocked, "Quiz 1")
+        self.assertEqual((quiz_1["value"], quiz_1["max"]), ("10.6667", "10.6667"))
+        self.click(self.click(unlocked, "lock-21"), "reset-all")
+
+    def test_stephens_steps_leave_the_sandbox_working(self, _list_courses):
+        """A max of 9.999 is refused with a reason, and Reset sandbox still works after it."""
+        page = self.client.get(self.url)
+
+        refused = self.click(page, "max-12", {"max-12": "9.999"})
+
+        final = self.slider(refused, "Final")
+        self.assertEqual(final["max"], "200")
+        self.assertEqual(alerts(final.find_parent(class_="sandbox-assignment")), [MAX_PROBLEM])
+        self.assertEqual(self.grade(self.click(refused, "reset-all")), "93.2%")
