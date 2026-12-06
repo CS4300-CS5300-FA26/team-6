@@ -288,3 +288,86 @@ class EditCategoryTests(CategoryTestCase):
         response = self.click(response, "category_off-2")
 
         self.assertEqual(self.grade(response), "—")
+
+
+@pytest.mark.integration
+@patch("courses.views.list_courses", return_value=[CURRENT_COURSE])
+class MoveAssignmentTests(CategoryTestCase):
+    """I can move an assignment to the category my syllabus puts it in."""
+
+    def move(self, response, assignment_id, category_id):
+        """Pick another category from an assignment's Move to dropdown."""
+        return self.click(response, f"move-{assignment_id}", {f"move-{assignment_id}": category_id})
+
+    def assignment(self, response, name):
+        """One assignment's box in a response."""
+        return self.slider(response, name).find_parent(class_="sandbox-assignment")
+
+    def in_category(self, response, category, name):
+        """Whether an assignment shows in a category."""
+        found = self.category(response, category).find(
+            "input", attrs={"type": "range", "aria-label": f"Score for {name}"})
+        return found is not None
+
+    def test_moving_uses_the_new_categorys_weight(self, _list_courses):
+        """The final counts as homework: exams 86 of 100 and homework (18 + 200) of 220,
+        so 0.86 * 60 + 0.99091 * 40 = 91.24."""
+        response = self.move(self.client.get(self.url), 12, "2")
+
+        self.assertTrue(self.in_category(response, "Homework", "Final"), "Final isn't in Homework")
+        self.assertFalse(self.in_category(response, "Exams", "Final"), "Final is still in Exams")
+        self.assertIn("Moved", self.assignment(response, "Final").get_text(" "))
+        self.assertEqual(self.grade(response), "91.24%")
+
+    def test_moving_the_last_one_out_leaves_it_empty(self, _list_courses):
+        """Empty exams are left out: homework (18 + 86 + 200) of 320 is 95%."""
+        response = self.move(self.client.get(self.url), 11, "2")
+
+        response = self.move(response, 12, "2")
+
+        self.assertIn("Empty: not counted", self.category(response, "Exams").get_text(" "))
+        self.assertEqual(self.grade(response), "95%")
+
+    def test_reset_puts_a_moved_assignment_back(self, _list_courses):
+        """Reset returns the final to its Canvas category, as if it never moved."""
+        response = self.move(self.client.get(self.url), 12, "2")
+
+        response = self.click(response, "reset-12")
+
+        self.assertTrue(self.in_category(response, "Exams", "Final"), "Final isn't back in Exams")
+        self.assertNotIn("Moved", self.assignment(response, "Final").get_text(" "))
+        self.assertEqual(self.grade(response), STARTING_GRADE)
+
+    def test_moving_into_a_turned_off_category_freezes_it(self, _list_courses):
+        """With homework off, the final moved there counts for nothing: exams 86 of 100."""
+        response = self.click(self.client.get(self.url), "category_off-2")
+
+        response = self.move(response, 12, "2")
+
+        final = self.slider(response, "Final")
+        self.assertTrue(final.has_attr("disabled"), "The final can still move")
+        self.assertIsNone(self.assignment(response, "Final").find("select"), "It can still be moved")
+        self.assertEqual(self.grade(response), "86%")
+
+    def test_a_locked_assignment_keeps_its_score_when_moved(self, _list_courses):
+        """The midterm stays locked at 86: exams 200 of 200 and homework (18 + 86) of 120,
+        so 1.0 * 60 + 0.86667 * 40 = 94.67."""
+        response = self.move(self.client.get(self.url), 11, "2")
+
+        midterm = self.slider(response, "Midterm")
+        self.assertTrue(midterm.has_attr("disabled") and midterm["value"] == "86")
+        self.assertIn("Unlock it to try a score", self.assignment(response, "Midterm").get_text(" "))
+        self.assertEqual(self.grade(response), "94.67%")
+
+    def test_only_real_moves_are_made(self, _list_courses):
+        """The page only offers other categories, and the server refuses anything else."""
+        moved = self.move(self.client.get(self.url), 12, "2")
+        self.assertTrue(self.in_category(moved, "Homework", "Final"), "Final isn't in Homework")
+        self.click(moved, "category_off-2")
+
+        for label, data in (("unknown category", {"move-21": "999", "action": "move-21"}),
+                            ("where it is", {"move-11": "1", "action": "move-11"}),
+                            ("out of a turned-off category", {"move-12": "1", "action": "move-12"}),
+                            ("unknown assignment", {"move-999": "1", "action": "move-999"})):
+            with self.subTest(move=label):
+                self.assertEqual(self.post(data).status_code, 400)

@@ -57,12 +57,16 @@ class AdjustSandboxTestCase(SandboxTestCase):
 
     def click(self, response, action, typed=None):
         """Click a button on a drawn sandbox: htmx sends every field the page drew, as drawn,
-        with anything I typed into a box."""
+        with anything I typed into a box or picked from a dropdown."""
         form = BeautifulSoup(response.content, "html.parser").find("form", id="sandbox-form")
         self.assertIsNotNone(form, "No sandbox form to click in")
         drawn = {field["name"]: field.get("value", "") for field in form.find_all("input")
                  if field.get("name") and not field.has_attr("disabled")
                  and (field.get("type") != "checkbox" or field.has_attr("checked"))}
+        for dropdown in form.find_all("select"):
+            picked = dropdown.find("option", selected=True) or dropdown.find("option")
+            if dropdown.get("name") and not dropdown.has_attr("disabled") and picked:
+                drawn[dropdown["name"]] = picked.get("value", "")
         clicked = self.post({**drawn, **(typed or {}), "action": action})
         self.assertEqual(clicked.status_code, 200, f"{action} was refused")
         return clicked
