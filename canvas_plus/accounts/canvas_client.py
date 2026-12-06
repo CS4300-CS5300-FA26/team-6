@@ -146,6 +146,210 @@ def list_courses(token, session=None):
 
     return courses
 
+@sensitive_variables("token")
+def list_course_modules(token, course_id, session=None):
+    """Return all modules in a Canvas course using safe pagination."""
+
+    # Build the Canvas API endpoint for the requested course.
+    base_url = canvas_base_url()
+    next_url = f"{base_url}/api/v1/courses/{course_id}/modules"
+
+    # Request up to 100 modules per API response.
+    params = {"per_page": 100}
+
+    # Store retrieved modules and track visited pagination URLs.
+    modules = []
+    visited = set()
+
+    while next_url:
+        # Prevent unsafe, repeated, or excessive pagination requests.
+        _validate_pagination_url(next_url, base_url, visited)
+        visited.add(next_url)
+
+        # Retrieve the next page using the shared Canvas API client.
+        page, next_url = _fetch_page(
+            next_url,
+            token,
+            params,
+            "Canvas could not load course modules. Please try again.",
+            "Canvas returned unexpected module data. Please try again.",
+            session,
+        )
+
+        # Validate each module before accepting external Canvas data.
+        for module in page:
+            if (
+                not isinstance(module, dict)
+                or not _readable_id(module.get("id"))
+                or module["id"] <= 0
+                or not isinstance(module.get("name"), str)
+            ):
+                raise CanvasAPIError(
+                    "Canvas returned unexpected module data. Please try again."
+                )
+
+            # Only retain the fields required for module search.
+            modules.append(
+                {
+                    "id": module["id"],
+                    "name": module["name"],
+                }
+            )
+
+        # Subsequent pagination URLs already contain their query parameters.
+        params = None
+
+    return modules
+
+@sensitive_variables("token")
+def list_course_pages(token, course_id, session=None):
+    """Return published Canvas course pages with their body content."""
+
+    # Build the Canvas API endpoint for the requested course.
+    base_url = canvas_base_url()
+    next_url = f"{base_url}/api/v1/courses/{course_id}/pages"
+
+    # Request published pages, including their searchable body content.
+    params = {
+        "per_page": 100,
+        "include[]": "body",
+        "published": True,
+    }
+
+    # Store retrieved pages and track visited pagination URLs.
+    pages = []
+    visited = set()
+
+    while next_url:
+        # Prevent unsafe, repeated, or excessive pagination requests.
+        _validate_pagination_url(next_url, base_url, visited)
+        visited.add(next_url)
+
+        # Retrieve the next page using the shared Canvas API client.
+        page, next_url = _fetch_page(
+            next_url,
+            token,
+            params,
+            "Canvas could not load course pages. Please try again.",
+            "Canvas returned unexpected page data. Please try again.",
+            session,
+        )
+
+        # Validate each Canvas page before accepting external data.
+        for item in page:
+            if (
+                not isinstance(item, dict)
+                or not _readable_id(item.get("page_id"))
+                or item["page_id"] <= 0
+                or not isinstance(item.get("url"), str)
+                or not item["url"].strip()
+                or not isinstance(item.get("title"), str)
+                or not _optional(item.get("body"), str)
+            ):
+                raise CanvasAPIError(
+                    "Canvas returned unexpected page data. Please try again."
+                )
+
+            # Retain only the fields needed for local keyword search
+            # and constructing a direct link to the Canvas page.
+            pages.append(
+                {
+                    "page_id": item["page_id"],
+                    "url": item["url"],
+                    "title": item["title"],
+                    "body": item.get("body"),
+                }
+            )
+
+        # Subsequent pagination URLs contain their own parameters.
+        params = None
+
+    return pages
+
+@sensitive_variables("token")
+def list_course_announcements(token, course_id, session=None):
+    """Return active announcements belonging to a Canvas course."""
+
+    # Build the Canvas announcements API endpoint.
+    base_url = canvas_base_url()
+    next_url = f"{base_url}/api/v1/announcements"
+    context_code = f"course_{course_id}"
+
+    # Request active announcements across the full historical date range
+    # rather than relying on Canvas's default recent-announcement window.
+    params = {
+        "context_codes[]": context_code,
+        "active_only": True,
+        "start_date": "1970-01-01",
+        "end_date": datetime.now(timezone.utc).isoformat(),
+        "per_page": 100,
+    }
+
+    # Store retrieved announcements and track pagination URLs.
+    announcements = []
+    visited = set()
+
+    while next_url:
+        # Prevent unsafe, repeated, or excessive pagination requests.
+        _validate_pagination_url(next_url, base_url, visited)
+        visited.add(next_url)
+
+        # Retrieve the next page using the shared Canvas API client.
+        page, next_url = _fetch_page(
+            next_url,
+            token,
+            params,
+            "Canvas could not load course announcements. Please try again.",
+            "Canvas returned unexpected announcement data. Please try again.",
+            session,
+        )
+
+        # Validate each announcement before accepting external Canvas data.
+        for item in page:
+            if (
+                not isinstance(item, dict)
+                or not _readable_id(item.get("id"))
+                or item["id"] <= 0
+                or not isinstance(item.get("title"), str)
+                or not _optional(item.get("message"), str)
+                or item.get("context_code") != context_code
+                or not isinstance(item.get("html_url"), str)
+            ):
+                raise CanvasAPIError(
+                    "Canvas returned unexpected announcement data. "
+                    "Please try again."
+                )
+
+            # Ensure the announcement link points to the configured
+            # Canvas host rather than an unrelated external website.
+            try:
+                valid_url = (
+                    canvas_origin(item["html_url"])
+                    == canvas_origin(base_url)
+                )
+            except ValueError:
+                valid_url = False
+
+            if not valid_url:
+                raise CanvasAPIError(
+                    "Canvas returned an invalid announcement URL."
+                )
+
+            # Retain only the fields required for keyword search
+            # and linking directly to the announcement in Canvas.
+            announcements.append(
+                {
+                    "id": item["id"],
+                    "title": item["title"],
+                    "message": item.get("message"),
+                    "html_url": item["html_url"],
+                }
+            )
+
+        # Subsequent pagination URLs contain their own parameters.
+        params = None
+
+    return announcements
 
 @sensitive_variables("token")
 def get_course_syllabus(token, course_id, session=None):
