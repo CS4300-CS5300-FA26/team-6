@@ -69,6 +69,8 @@
                            hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML" hx-disabled-elt="#sandbox-form button"
                            hx-trigger="change" hx-vals='{"action": "max-{{ item.row.assignment_id }}"}'>
                   </label>
+                  {# After a refusal these boxes go back to the value in use, so each matches its #}
+                  {# slider; only the Add box keeps refused input, as nothing exists yet to show. #}
                   {% if score_problem.assignment_id == item.row.assignment_id %}
                     <p role="alert" class="sandbox-problem">{{ score_problem.message }}</p>
                   {% endif %}
