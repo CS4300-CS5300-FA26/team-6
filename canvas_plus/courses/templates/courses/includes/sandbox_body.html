@@ -10,16 +10,18 @@
   {# Categories still show without assignments, so I can add made-up ones to them #}
   {% if categories %}
     {% if limit_reached %}<p role="status" class="sandbox-note">The limit is 25 made-up assignments.</p>{% endif %}
-    {# Each slider change posts only the tried scores; hx-sync drops a slower, older request. #}
+    {# Only sliders recalculate as I go; typing in a box waits until I leave it or click. #}
+    {# Requests queue rather than replace each other, so a click the server applied always #}
+    {# redraws, and each click greys out every button (hx-disabled-elt) until it finishes. #}
     {# The buttons and Max boxes below post with htmx too. For a POST, htmx sends every field of #}
     {# the closest form (each slider, Max box, Add box, and the CSRF token) plus the clicked #}
     {# button's name and value, so a click carries my current scores along with its action. #}
-    <form id="sandbox-form" hx-post="{% url 'grade_sandbox' course.id %}" hx-trigger="input delay:150ms"
-          hx-target="#sandbox-grade" hx-swap="outerHTML" hx-sync="this:replace">
+    <form id="sandbox-form" hx-post="{% url 'grade_sandbox' course.id %}" hx-trigger="input[target.type=='range'] delay:150ms"
+          hx-target="#sandbox-grade" hx-swap="outerHTML" hx-sync="this:queue all">
       {% csrf_token %}
       {# Inside the form, so the click carries the CSRF token like every other button #}
       <button type="button" class="button-secondary sandbox-action" name="action" value="reset-all"
-              hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML">
+              hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML" hx-disabled-elt="#sandbox-form button">
         Reset sandbox
       </button>
       {% for group in categories %}
@@ -62,7 +64,7 @@
                   <label class="sandbox-max">Max points
                     <input type="number" min="0" max="10000" step="any" name="max-{{ item.row.assignment_id }}"
                            value="{{ item.row.max_points|exact }}" aria-label="Max points for {{ item.row.name }}"
-                           hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML"
+                           hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML" hx-disabled-elt="#sandbox-form button"
                            hx-trigger="change" hx-vals='{"action": "max-{{ item.row.assignment_id }}"}'>
                   </label>
                   {% if max_problem.assignment_id == item.row.assignment_id %}
@@ -80,21 +82,21 @@
                   <button type="button" class="button-secondary sandbox-action" name="action"
                           value="{% if item.row.locked %}unlock{% else %}lock{% endif %}-{{ item.row.assignment_id }}"
                           aria-label="{% if item.row.locked %}Unlock{% else %}Lock{% endif %} {{ item.row.name }}"
-                          hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML">
+                          hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML" hx-disabled-elt="#sandbox-form button">
                     {% if item.row.locked %}Unlock{% else %}Lock{% endif %}
                   </button>
                 {% endif %}
                 <button type="button" class="button-secondary sandbox-action" name="action"
                         value="{% if item.row.counts %}off{% else %}on{% endif %}-{{ item.row.assignment_id }}"
                         aria-label="{% if item.row.counts %}Turn off{% else %}Turn on{% endif %} {{ item.row.name }}"
-                        hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML">
+                        hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML" hx-disabled-elt="#sandbox-form button">
                   {% if item.row.counts %}Turn off{% else %}Turn on{% endif %}
                 </button>
                 {# A made-up assignment has nothing in Canvas to go back to, so it's deleted instead #}
                 <button type="button" class="button-secondary sandbox-action" name="action"
                         value="{% if item.row.made_up %}delete{% else %}reset{% endif %}-{{ item.row.assignment_id }}"
                         aria-label="{% if item.row.made_up %}Delete{% else %}Reset{% endif %} {{ item.row.name }}"
-                        hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML">
+                        hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML" hx-disabled-elt="#sandbox-form button">
                   {% if item.row.made_up %}Delete{% else %}Reset{% endif %}
                 </button>
               </li>
@@ -116,7 +118,7 @@
               {% endif %}
               <button type="button" class="button-secondary sandbox-action" name="action" value="add-{{ group.category.id }}"
                       aria-label="Add a made-up assignment to {{ group.category.name }}"
-                      hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML">
+                      hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML" hx-disabled-elt="#sandbox-form button">
                 Add
               </button>
             </fieldset>
