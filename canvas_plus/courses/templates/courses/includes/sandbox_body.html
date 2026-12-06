@@ -20,11 +20,21 @@
   <form id="sandbox-form" hx-post="{% url 'grade_sandbox' course.id %}" hx-trigger="input[target.type=='range'] delay:150ms"
         hx-target="#sandbox-grade" hx-swap="outerHTML" hx-sync="this:queue all">
     {% csrf_token %}
-    {# Inside the form, so the click carries the CSRF token like every other button #}
+    {# Inside the form, so the click carries the CSRF token like every other button; the #}
+    {# browser asks first (hx-confirm), since everything I tried is lost #}
     <button type="button" class="button-secondary sandbox-action" name="action" value="reset-all"
+            hx-confirm="Reset everything back to what Canvas has? Your changes here will be lost."
             hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML" hx-disabled-elt="#sandbox-form button">
       Reset sandbox
     </button>
+    <p class="sandbox-mode">
+      Your grade counts {% if weighted %}category weights{% else %}total points{% endif %}.
+      <button type="button" class="button-secondary sandbox-action" name="action"
+              value="mode-{% if weighted %}points{% else %}weights{% endif %}"
+              hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML" hx-disabled-elt="#sandbox-form button">
+        Switch to {% if weighted %}total points{% else %}category weights{% endif %}
+      </button>
+    </p>
     {% for group in categories %}
       <section class="sandbox-category{% if not group.category.counts %} is-off{% endif %}" aria-labelledby="category-{{ group.category.id }}">
         <div class="sandbox-category-header">

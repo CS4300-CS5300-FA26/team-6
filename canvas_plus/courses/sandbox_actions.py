@@ -12,6 +12,8 @@ from .templatetags.scores import exact
 # What each click changes on one assignment
 ACTIONS = {"lock": {"locked": True}, "unlock": {"locked": False},
            "off": {"counts": False}, "on": {"counts": True}}
+# Whether the grade counts category weights after each switch
+MODES = {"mode-points": False, "mode-weights": True}
 # What each click changes on one category
 CATEGORY_ACTIONS = {"category_off": {"counts": False}, "category_on": {"counts": True}}
 MAX_MADE_UP = 25
@@ -188,6 +190,10 @@ def adjusted(starting, current, action, data):
         return starting
     if action == "new-category":
         return _with_category(current, data)
+    if action in MODES:
+        # Weights stay with their categories, so switching back finds them as I left them
+        switched = MODES[action] != current.weighted
+        return replace(current, weighted=MODES[action]) if switched else None
     verb, _, target = action.partition("-")
     if verb in {"rename", "weight", "delete_category", *CATEGORY_ACTIONS}:
         return _adjusted_category(current, verb, target, data)
