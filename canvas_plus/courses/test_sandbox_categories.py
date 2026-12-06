@@ -501,13 +501,16 @@ class WeightsNoteTests(CategoryTestCase):
         self.assertEqual(self.grade(response), "98.2%")
 
     def test_weights_adding_to_exactly_100_have_no_note(self, _list_courses):
-        """33.33 + 33.33 + 33.34 is 100, though plain decimals add it to 100.00000000000001."""
-        self.assertIsNone(self.note(self.client.get(self.url)), "60 + 40 has a note")
-        response = self.click(self.client.get(self.url), "weight-1", {"weight-1": "33.33"})
-        response = self.click(response, "weight-2", {"weight-2": "33.33"})
-        self.assertIn("Weights add to 66.66%", self.note(response) or "")
+        """16.1 + 48.2 + 35.7 is 100, though Python's floats add it to 100.00000000000001.
 
-        response = self.add_category(response, "Labs", "33.34")
+        (33.33 + 33.33 + 33.34 happens to come out exact in floats, so it can't show this.)
+        """
+        self.assertIsNone(self.note(self.client.get(self.url)), "60 + 40 has a note")
+        response = self.click(self.client.get(self.url), "weight-1", {"weight-1": "16.1"})
+        response = self.click(response, "weight-2", {"weight-2": "48.2"})
+        self.assertIn("Weights add to 64.3%", self.note(response) or "")
+
+        response = self.add_category(response, "Labs", "35.7")
         response = self.click(response, "add-added-1", {"new-added-1-name": "Lab 1",
                                                         "new-added-1-points": "10"})
 
