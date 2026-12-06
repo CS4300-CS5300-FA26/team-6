@@ -251,6 +251,14 @@ class EditCategoryTests(CategoryTestCase):
                 self.assertFalse(homework.find("details").has_attr("open"), "Homework opened")
                 self.assertEqual(alerts(exams), [])
 
+    def test_quick_arrow_clicks_send_one_weight(self, _list_courses):
+        """A weight waits for a pause in clicking, so the box isn't redrawn under the next click,
+        and keeps its id, so the redrawn box gets the cursor back."""
+        weight = self.box(self.client.get(self.url), "weight-1")
+
+        self.assertEqual(weight.get("hx-trigger"), "change delay:300ms")
+        self.assertEqual(weight.get("id"), "weight-1")
+
     def test_total_points_course_has_no_weight_boxes(self, _list_courses):
         """Weights don't count, so only the name can be edited."""
         self.canvas_grade.return_value = {**CANVAS_GRADE, "apply_assignment_group_weights": False}
