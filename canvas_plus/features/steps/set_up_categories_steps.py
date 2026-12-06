@@ -239,12 +239,13 @@ def step_told_to_move_them(context):
     assert category_names(context) == ["Exams", "Homework"]
 
 
-@then("I'm asked to confirm, and told a Canvas category only comes back when I reset the sandbox")
+@then("I'm asked to confirm, and told a Canvas category comes back when I reset the sandbox "
+      "or one of its assignments")
 def step_asked_to_confirm_delete(context):
     assert context.delete is not None, "No Delete button for Exams"
     assert context.delete["hx-confirm"] == (
-        "Delete Exams? Its made-up assignments go too. "
-        "A Canvas category only comes back when you reset the sandbox.")
+        "Delete Exams? Its made-up assignments go too. A Canvas category "
+        "comes back when you reset the sandbox or one of its assignments.")
 
 
 # Weights

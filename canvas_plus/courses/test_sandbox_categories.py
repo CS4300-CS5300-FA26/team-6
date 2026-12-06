@@ -457,8 +457,8 @@ class DeleteCategoryTests(CategoryTestCase):
         self.canvas_groups.return_value = [*GROUPS, EMPTY_QUIZZES]
         page = self.client.get(self.url)
         self.assertEqual(self.delete_button(page, "Quizzes")["hx-confirm"],
-                         "Delete Quizzes? Its made-up assignments go too. "
-                         "A Canvas category only comes back when you reset the sandbox.")
+                         "Delete Quizzes? Its made-up assignments go too. A Canvas category "
+                         "comes back when you reset the sandbox or one of its assignments.")
 
         response = self.click(page, "delete_category-3")
         self.assertEqual(self.category_names(response), ["Exams", "Homework"])

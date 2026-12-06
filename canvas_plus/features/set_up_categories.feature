@@ -52,7 +52,7 @@ Feature: Set up my categories
 
   Scenario: Deleting asks first
     When I go to delete a category
-    Then I'm asked to confirm, and told a Canvas category only comes back when I reset the sandbox
+    Then I'm asked to confirm, and told a Canvas category comes back when I reset the sandbox or one of its assignments
 
   Scenario Outline: Weights that don't add to 100
     Given my weights add up to <total>
