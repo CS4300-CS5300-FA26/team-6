@@ -363,3 +363,47 @@ class LoginRateLimitTests(TestCase):
                 last_response.wsgi_request, {"username": ""}
             )
         )
+
+    def test_blank_passwords_count_across_ips_and_login_surfaces(self):
+        """Missing passwords count once per request toward the account limit."""
+        login_paths = ["/accounts/login/", reverse("admin:login")]
+
+        for attempt in range(5):
+            client = Client()
+            response = client.post(
+                login_paths[attempt % len(login_paths)],
+                {"username": self.user.username, "password": ""},
+                REMOTE_ADDR=f"203.0.113.{attempt + 1}",
+            )
+            self._failure_signature(response)
+            self.assertNotIn("_auth_user_id", client.session)
+            self.assertEqual(
+                AccessFailureLog.objects.filter(username=self.user.username).count(),
+                attempt + 1,
+            )
+
+        client = Client()
+        response = client.post(
+            "/accounts/login/",
+            {"username": self.user.username, "password": "s3cure-Pass-99"},
+            REMOTE_ADDR="203.0.113.6",
+        )
+        self._failure_signature(response)
+        self.assertNotIn("_auth_user_id", client.session)
+
+    def test_both_blank_credentials_are_recorded_on_each_login_surface(self):
+        """Empty credentials produce one failure and the generic error."""
+        for attempt, login_path in enumerate(
+            ("/accounts/login/", reverse("admin:login")), start=1
+        ):
+            client = Client()
+            response = client.post(
+                login_path,
+                {"username": "", "password": ""},
+                REMOTE_ADDR=f"203.0.113.{attempt}",
+            )
+            self._failure_signature(response)
+            self.assertNotIn("_auth_user_id", client.session)
+            self.assertEqual(
+                AccessFailureLog.objects.filter(username="").count(), attempt
+            )
