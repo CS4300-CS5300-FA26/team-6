@@ -11,6 +11,7 @@ MAX_PROBLEM = ("Max points must be a number more than 0 and up to 10,000, "
 NAME_PROBLEM = "Give it a name of 1 to 80 characters."
 POINTS_PROBLEM = ("Points must be a number more than 0 and up to 10,000, "
                   "with at most 2 decimal places.")
+WEIGHT_PROBLEM = "Weights must be a number from 0 to 100, with at most 2 decimal places."
 # Digits with up to 2 decimal places, like 25, 7.5, or .25, so the rounded label always
 # shows what I typed. Python's float() also takes 1_000, 1e3, and other scripts' digits,
 # which nobody types as points.
@@ -20,6 +21,28 @@ PLAIN_NUMBER = re.compile(r"[0-9]+(\.[0-9]{0,2})?|\.[0-9]{1,2}")
 def is_control_character(character):
     """Hidden characters like NUL or a line break, which would show oddly or not at all."""
     return unicodedata.category(character) == "Cc"
+
+
+def without_control_characters(text):
+    """What I typed, safe to show back to me in a box."""
+    return "".join(character for character in text or "" if not is_control_character(character))
+
+
+def same_name(name):
+    """A name as I'd read it: case and extra spaces don't make two names different."""
+    return " ".join(name.split()).casefold()
+
+
+class NameField(forms.CharField):
+    """A name of 1 to 80 characters, without hidden control characters."""
+
+    def __init__(self):
+        super().__init__(max_length=80)
+
+    def validate(self, value):
+        super().validate(value)
+        if any(map(is_control_character, value)):
+            raise forms.ValidationError("Names can't have control characters.")
 
 
 class PointsField(forms.FloatField):
@@ -48,21 +71,46 @@ class PointsField(forms.FloatField):
 class MadeUpForm(forms.Form):
     """A made-up assignment to add to one category; its prefix names the category."""
 
-    name = forms.CharField(max_length=80)
+    name = NameField()
     points = PointsField()
     extra_credit = forms.BooleanField(required=False)
-
-    def clean_name(self):
-        """No hidden control characters, which would show oddly or not at all."""
-        name = self.cleaned_data["name"]
-        if any(map(is_control_character, name)):
-            raise forms.ValidationError("Names can't have control characters.")
-        return name
 
     def problems(self):
         """What's wrong, in the order the boxes appear."""
         return [problem for field, problem in (("name", NAME_PROBLEM), ("points", POINTS_PROBLEM))
                 if field in self.errors]
+
+
+class CategoryForm(forms.Form):
+    """A category to add: a name no other category has, and a weight when weights count."""
+
+    name = NameField()
+    weight = PointsField(top=100, zero_allowed=True)
+
+    def __init__(self, data, names, weighted):
+        super().__init__(data, prefix="new-category")
+        self.names = {same_name(name): name for name in names}
+        self.taken = None
+        if not weighted:
+            del self.fields["weight"]
+
+    def clean_name(self):
+        """Two categories with one name couldn't be told apart in the sandbox."""
+        name = self.cleaned_data["name"]
+        self.taken = self.names.get(same_name(name))
+        if self.taken:
+            raise forms.ValidationError("That name is taken.", code="taken")
+        return name
+
+    def problems(self):
+        """What's wrong, in the order the boxes appear."""
+        problems = []
+        if "name" in self.errors:
+            problems.append(f"There's already a category called {self.taken}." if self.taken
+                            else NAME_PROBLEM)
+        if "weight" in self.errors:
+            problems.append(WEIGHT_PROBLEM)
+        return problems
 
 
 class TriedScoresForm(forms.Form):

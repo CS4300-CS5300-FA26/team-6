@@ -39,6 +39,16 @@ class SandboxCategory:
     weight: float
     drop_lowest: int = 0
     drop_highest: int = 0
+    made_up: bool = False
+
+
+@dataclass(frozen=True)
+class Sandbox:
+    """Everything I can change in a sandbox: categories, assignments, and how they count."""
+
+    categories: list
+    rows: list
+    weighted: bool
 
 
 NOT_COUNTED = "Doesn't count toward your grade"

@@ -3,14 +3,16 @@ from dataclasses import asdict, replace
 
 from django import forms
 
-from .sandbox import SandboxRow
-from .sandbox_forms import MAX_PROBLEM, MadeUpForm, PointsField, is_control_character
+from .sandbox import SandboxCategory, SandboxRow
+from .sandbox_forms import (MAX_PROBLEM, CategoryForm, MadeUpForm, PointsField,
+                            without_control_characters)
 from .templatetags.scores import exact
 
 # What each click changes on one assignment
 ACTIONS = {"lock": {"locked": True}, "unlock": {"locked": False},
            "off": {"counts": False}, "on": {"counts": True}}
 MAX_MADE_UP = 25
+MAX_CATEGORIES = 15
 
 
 class Refused(Exception):
@@ -59,10 +61,9 @@ def _with_made_up(categories, rows, category_id, data):
         return None
     form = MadeUpForm(data, prefix=f"new-{category_id}")
     if not form.is_valid():
-        typed_name = form["name"].value() or ""
         raise Refused({"add_problem": {
             "category": category_id, "messages": form.problems(),
-            "name": "".join(c for c in typed_name if not is_control_character(c)),
+            "name": without_control_characters(form["name"].value()),
             "points": form["points"].value() or "", "extra_credit": form["extra_credit"].value(),
         }})
     number = 1 + max((int(row.assignment_id.removeprefix("made-up-"))
@@ -97,10 +98,40 @@ def _typed_changes(row, value, top):
     return {"score": typed}
 
 
-def adjusted(categories, starting_rows, rows, action, data):
-    """My rows after one click, or None for an action the sandbox can't do."""
+def _with_category(sandbox, data):
+    """My sandbox with an empty category added, at the weight I typed when weights count.
+
+    None past the limit, which the page never offers; Refused when what I typed isn't
+    valid, keeping it in the boxes to fix.
+    """
+    if len(sandbox.categories) >= MAX_CATEGORIES:
+        return None
+    form = CategoryForm(data, [category.name for category in sandbox.categories],
+                        sandbox.weighted)
+    if not form.is_valid():
+        raise Refused({"category_problem": {
+            "messages": form.problems(), "name": without_control_characters(form["name"].value()),
+            "weight": (form["weight"].value() or "") if sandbox.weighted else "",
+        }})
+    number = 1 + max((int(category.id.removeprefix("added-"))
+                      for category in sandbox.categories if category.made_up), default=0)
+    added = SandboxCategory(f"added-{number}", form.cleaned_data["name"],
+                            form.cleaned_data.get("weight", 0), made_up=True)
+    return replace(sandbox, categories=[*sandbox.categories, added])
+
+
+def adjusted(starting, current, action, data):
+    """My sandbox after one click, or None for an action the sandbox can't do."""
     if action == "reset-all":
-        return list(starting_rows)
+        return starting
+    if action == "new-category":
+        return _with_category(current, data)
+    rows = _adjusted_rows(current.categories, starting.rows, current.rows, action, data)
+    return None if rows is None else replace(current, rows=rows)
+
+
+def _adjusted_rows(categories, starting_rows, rows, action, data):
+    """My assignments after a click on one of them, or None for one the sandbox can't do."""
     verb, _, target = action.partition("-")
     if verb == "add":
         return _with_made_up(categories, rows, target, data)
