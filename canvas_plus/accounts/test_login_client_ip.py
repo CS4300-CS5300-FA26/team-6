@@ -12,14 +12,17 @@ class LoginClientIPTests(SimpleTestCase):
     """The Axes hook trusts forwarded addresses only behind Heroku ingress."""
 
     def setUp(self):
+        """Create a request factory and load the configured resolver."""
         self.factory = RequestFactory()
         self.resolver = self.load_resolver()
 
     def load_resolver(self):
+        """Import the resolver through the configured module path."""
         module_name, function_name = RESOLVER_PATH.rsplit(".", 1)
         return getattr(import_module(module_name), function_name)
 
     def make_request(self, remote_addr="10.0.0.5", forwarded_for=None):
+        """Build a local request with the supplied proxy metadata."""
         headers = {"REMOTE_ADDR": remote_addr}
         if forwarded_for is not None:
             headers["HTTP_X_FORWARDED_FOR"] = forwarded_for

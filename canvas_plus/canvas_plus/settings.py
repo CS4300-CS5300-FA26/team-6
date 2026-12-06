@@ -101,7 +101,7 @@ TEMPLATES = [
 WSGI_APPLICATION = 'canvas_plus.wsgi.application'
 
 AUTHENTICATION_BACKENDS = [
-    'axes.backends.AxesStandaloneBackend',
+    'accounts.login_rate_limit.LoginRateLimitBackend',
     'django.contrib.auth.backends.ModelBackend',
 ]
 AXES_HANDLER = 'accounts.login_rate_limit.LoginRateLimitHandler'

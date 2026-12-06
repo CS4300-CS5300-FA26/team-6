@@ -13,11 +13,13 @@ class AxesFailureSignalMixin:
     """Report failures that Django's authentication form rejects before auth."""
 
     def __init__(self, *args, **kwargs):
+        """Allow missing credentials through field validation to generic handling."""
         super().__init__(*args, **kwargs)
         self.fields["username"].required = False
         self.fields["password"].required = False
 
     def clean(self):
+        """Authenticate present credentials and signal failures for blank input."""
         cleaned_data = super().clean()
         username = cleaned_data.get("username") or ""
         password = cleaned_data.get("password")
@@ -31,6 +33,7 @@ class AxesFailureSignalMixin:
         return cleaned_data
 
     def get_invalid_login_error(self):
+        """Return the same non-disclosing error used for every failed login."""
         return ValidationError(LOGIN_FAILURE_MESSAGE, code="invalid_login")
 
 

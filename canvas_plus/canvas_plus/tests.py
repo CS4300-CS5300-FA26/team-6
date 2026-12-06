@@ -12,7 +12,7 @@ from assignments.models import Assignment  # pylint: disable=import-error
 
 # Where logged-in users start. Update this when the dashboard replaces it.
 LOGGED_IN_HOME = reverse("assignment_list")
-LOGIN_ERROR = "Please enter a correct username and password"
+LOGIN_ERROR = "Unable to sign in. Check your username and password, or try again later."
 
 
 @pytest.mark.integration
