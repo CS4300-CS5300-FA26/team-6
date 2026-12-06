@@ -342,6 +342,7 @@ def remove_attachment(request, attachment_id):
     return render(request, "assignments/remove_attachment.html", {"attachment": attachment})
     
 @login_required
+@require_http_methods(["GET", "POST", "HEAD", "OPTIONS"])
 def edit_effort_estimate(request, course_id, assignment_id):
     """Allow a student to set or update an assignment effort estimate."""
 
