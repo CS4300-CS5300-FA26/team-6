@@ -54,6 +54,13 @@
                      hx-trigger="change" hx-vals='{"action": "weight-{{ group.category.id }}"}'>
             </label>
           {% endif %}
+          {# The browser asks before deleting (hx-confirm), since only Reset sandbox undoes it #}
+          <button type="button" class="button-secondary sandbox-action" name="action" value="delete_category-{{ group.category.id }}"
+                  aria-label="Delete the {{ group.category.name }} category"
+                  hx-confirm="Delete {{ group.category.name }}? Its made-up assignments go too.{% if not group.category.made_up %} A Canvas category only comes back when you reset the sandbox.{% endif %}"
+                  hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML" hx-disabled-elt="#sandbox-form button">
+            Delete category
+          </button>
         </details>
         {% endwith %}
         {% if group.category.drop_lowest %}

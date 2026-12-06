@@ -16,6 +16,8 @@ ACTIONS = {"lock": {"locked": True}, "unlock": {"locked": False},
 CATEGORY_ACTIONS = {"category_off": {"counts": False}, "category_on": {"counts": True}}
 MAX_MADE_UP = 25
 MAX_CATEGORIES = 15
+CANVAS_ASSIGNMENTS_INSIDE = ("Move its Canvas assignments out first, "
+                             "or turn the category off instead.")
 
 
 class Refused(Exception):
@@ -149,11 +151,25 @@ def _reweighted(sandbox, category, value):
         raise _edit_problem(category, WEIGHT_PROBLEM) from error
 
 
+def _without_category(sandbox, category):
+    """My sandbox without a category and its made-up assignments.
+
+    Canvas assignments always need a category, so one holding any is refused.
+    """
+    if any(row.category == category.id and not row.made_up for row in sandbox.rows):
+        raise _edit_problem(category, CANVAS_ASSIGNMENTS_INSIDE)
+    return replace(sandbox,
+                   categories=[found for found in sandbox.categories if found is not category],
+                   rows=[row for row in sandbox.rows if row.category != category.id])
+
+
 def _adjusted_category(sandbox, verb, target, data):
     """My sandbox after a click on one category, or None for one it doesn't have."""
     category = next((found for found in sandbox.categories if found.id == target), None)
     if category is None:
         return None
+    if verb == "delete_category":
+        return _without_category(sandbox, category)
     if verb == "rename":
         changes = _renamed(sandbox, category, data.get(f"name-{target}"))
     elif verb == "weight":
@@ -173,10 +189,29 @@ def adjusted(starting, current, action, data):
     if action == "new-category":
         return _with_category(current, data)
     verb, _, target = action.partition("-")
-    if verb in {"rename", "weight", *CATEGORY_ACTIONS}:
+    if verb in {"rename", "weight", "delete_category", *CATEGORY_ACTIONS}:
         return _adjusted_category(current, verb, target, data)
     rows = _adjusted_rows(current, starting.rows, action, data)
-    return None if rows is None else replace(current, rows=rows)
+    return None if rows is None else _with_home_categories(starting, replace(current, rows=rows))
+
+
+def _with_home_categories(starting, sandbox):
+    """My sandbox with any Canvas category an assignment needs back, where Canvas has it.
+
+    Resetting an assignment puts it back in its Canvas category, even one I deleted.
+    """
+    missing = {row.category for row in sandbox.rows} - {found.id for found in sandbox.categories}
+    if not missing:
+        return sandbox
+    order = {category.id: place for place, category in enumerate(starting.categories)}
+    categories = list(sandbox.categories)
+    for category in starting.categories:
+        if category.id in missing:
+            later = next((place for place, found in enumerate(categories)
+                          if order.get(found.id, len(order)) > order[category.id]),
+                         len(categories))
+            categories.insert(later, category)
+    return replace(sandbox, categories=categories)
 
 
 def _move_changes(row, category_id, categories):

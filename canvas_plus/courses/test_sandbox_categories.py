@@ -187,8 +187,9 @@ class EditCategoryTests(CategoryTestCase):
         for slider in exams.find_all("input", type="range"):
             self.assertTrue(slider.has_attr("disabled"), f"{slider['aria-label']} can still move")
             self.assertIsNone(slider.get("name"), f"{slider['aria-label']} still sends a score")
-        actions = [button["value"] for button in exams.find_all("button", attrs={"name": "action"})]
-        self.assertEqual(actions, ["category_on-1"])
+        assignments = exams.find(class_="sandbox-assignments")
+        self.assertEqual(assignments.find_all(["button", "select"]), [],
+                         "An assignment can still be clicked or moved")
         for box in ("typed-12", "max-12", "new-1-name"):
             self.assertIsNone(exams.find("input", attrs={"name": box}), f"{box} is still there")
 
