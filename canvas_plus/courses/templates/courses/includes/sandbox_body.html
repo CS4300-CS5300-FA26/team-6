@@ -62,9 +62,13 @@
           </label>
           {% if weighted %}
             <label>Weight (%)
-              <input type="number" name="weight-{{ group.category.id }}" min="0" max="100" step="any" value="{{ group.category.weight|exact }}"
+              {# Arrow clicks each count as a change, so the box waits for a 0.3 s pause and sends the #}
+              {# final number; redrawing between quick clicks put the next click on a new box. The #}
+              {# id lets htmx give the cursor back to the redrawn box. A button clicked within #}
+              {# 0.3 s of a change redraws first, and the box shows the weight in use again. #}
+              <input type="number" id="weight-{{ group.category.id }}" name="weight-{{ group.category.id }}" min="0" max="100" step="any" value="{{ group.category.weight|exact }}"
                      hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML" hx-disabled-elt="#sandbox-form button"
-                     hx-trigger="change" hx-vals='{"action": "weight-{{ group.category.id }}"}'>
+                     hx-trigger="change delay:300ms" hx-vals='{"action": "weight-{{ group.category.id }}"}'>
             </label>
           {% endif %}
           {# The browser asks before deleting (hx-confirm), since only Reset sandbox undoes it #}
