@@ -1,6 +1,7 @@
 """Axes database handler for independent account and IP failure limits."""
 from datetime import timedelta
 
+from axes.backends import AxesStandaloneBackend
 from axes.handlers.database import AxesDatabaseHandler
 from axes.helpers import get_client_username
 from axes.models import (
@@ -9,6 +10,7 @@ from axes.models import (
     AccessFailureLog,
     AccessLog,
 )
+from django.contrib.auth.backends import ModelBackend
 from django.utils import timezone
 
 ACCOUNT_FAILURE_LIMIT = 5
@@ -18,6 +20,19 @@ COOLOFF_DURATION = timedelta(minutes=15)
 ACCOUNT_LOCK_AGENT = "canvas-plus-account-lock"
 IP_LOCK_AGENT = "canvas-plus-ip-lock"
 ACCOUNT_LOCK_IP = "0.0.0.0"
+
+
+class LoginRateLimitBackend(AxesStandaloneBackend, ModelBackend):
+    """Keep Django's request-less authenticate helper usable in tests."""
+
+    def authenticate(self, request=None, username=None, password=None, **kwargs):
+        if request is None:
+            return ModelBackend().authenticate(
+                request, username=username, password=password, **kwargs
+            )
+        return super().authenticate(
+            request, username=username, password=password, **kwargs
+        )
 
 
 class LoginRateLimitHandler(AxesDatabaseHandler):
@@ -67,7 +82,8 @@ class LoginRateLimitHandler(AxesDatabaseHandler):
     def user_login_failed(self, sender, credentials, request=None, **kwargs):
         """Record failures and start one fixed cool-off for each reached limit."""
         if request is None:
-            return super().user_login_failed(sender, credentials, request, **kwargs)
+            super().user_login_failed(sender, credentials, request, **kwargs)
+            return
 
         if self.is_locked(request, credentials):
             return

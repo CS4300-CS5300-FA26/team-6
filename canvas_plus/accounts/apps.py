@@ -7,8 +7,8 @@ class AccountsConfig(AppConfig):
     name = "accounts"
 
     def ready(self):
-        from django.contrib import admin
+        from django.contrib import admin  # pylint: disable=import-outside-toplevel
 
-        from .login_forms import AdminLoginAuthenticationForm
+        from .login_forms import AdminLoginAuthenticationForm  # pylint: disable=import-outside-toplevel
 
         admin.site.login_form = AdminLoginAuthenticationForm

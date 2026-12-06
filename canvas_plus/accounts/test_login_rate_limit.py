@@ -79,7 +79,7 @@ class LoginRateLimitTests(TestCase):
 
         self.assertNotIn("_auth_user_id", client.session)
 
-    def test_limited_and_failed_logins_are_indistinguishable(self):
+    def test_limited_and_failed_logins_are_indistinguishable(self):  # pylint: disable=too-many-locals
         """Every failed or limited login displays the same exact message."""
         login_paths = ["/accounts/login/", reverse("admin:login")]
         addresses = (f"203.0.113.{octet}" for octet in range(1, 100))
