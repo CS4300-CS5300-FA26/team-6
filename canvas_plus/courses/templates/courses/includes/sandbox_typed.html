@@ -1,0 +1,5 @@
+{% load scores %}{# A box to type an exact score; a slider move swaps in its new value by id. #}<input type="number" id="typed-{{ item.row.assignment_id }}" min="0" max="{{ item.ceiling|exact }}" step="any"
+       name="typed-{{ item.row.assignment_id }}" value="{{ item.row.score|exact }}"
+       aria-label="Type a score for {{ item.row.name }}"
+       hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML" hx-disabled-elt="#sandbox-form button"
+       hx-trigger="change" hx-vals='{"action": "type-{{ item.row.assignment_id }}"}'{% if oob %} hx-swap-oob="true"{% endif %}>

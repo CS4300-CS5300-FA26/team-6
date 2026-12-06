@@ -338,7 +338,8 @@ class GradeSandboxRecalculationTests(ConnectedStudentTestCase):
         self.assertEqual(form.get("hx-post"), self.url)
         self.assertIn("input", form.get("hx-trigger", ""))
         self.assertEqual(form.get("hx-target"), "#sandbox-grade")
-        self.assertEqual(form.get("hx-sync"), "this:replace")
+        # Queued, not replaced: a cancelled click the server already applied wouldn't redraw
+        self.assertEqual(form.get("hx-sync"), "this:queue all")
         self.assertIsNotNone(form.find("input", attrs={"name": "csrfmiddlewaretoken"}))
         final = form.find("input", attrs={"aria-label": "Score for Final"})
         midterm = form.find("input", attrs={"aria-label": "Score for Midterm"})

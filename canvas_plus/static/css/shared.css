@@ -281,3 +281,15 @@ details[open] > summary.button-secondary { margin-bottom: 0.5rem; }
 .sandbox-total { margin-left: auto; font-weight: 700; font-variant-numeric: tabular-nums; }
 .sandbox-changed:not(:empty) { padding: 0.05rem 0.4rem; border: 1px solid #9b1c13; border-radius: 4px;
   color: #9b1c13; font-size: 0.75rem; }
+.sandbox-action { margin: 0.4rem 0.4rem 0 0; padding: 0.2rem 0.6rem; font-size: 0.8rem; cursor: pointer; }
+#sandbox-form > .sandbox-action { margin: 0 0 1rem; }
+.sandbox-max { display: inline-flex; align-items: center; gap: 0.4rem; margin-top: 0.4rem; font-size: 0.8rem; }
+.sandbox-max input { width: 6rem; }
+.sandbox-add { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin: 0 0.75rem 0.75rem;
+  padding: 0.5rem 0.75rem; border: 1px dashed #17324d; border-radius: 6px; font-size: 0.85rem; }
+.sandbox-add legend { padding: 0 0.25rem; font-weight: 700; }
+.sandbox-add input[type="text"] { width: 12rem; }
+.sandbox-add input[type="number"] { width: 6rem; }
+.sandbox-add .sandbox-action { margin: 0; }
+.sandbox-problem { flex-basis: 100%; margin: 0.25rem 0 0; color: #9b1c13; font-size: 0.8rem; font-weight: 700; }
+.sandbox-action:disabled { opacity: 0.5; }
