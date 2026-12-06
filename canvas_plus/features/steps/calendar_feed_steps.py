@@ -123,7 +123,7 @@ def step_account_has_coursework_events(context):
     context.assignment_due = now + timedelta(days=2)
     context.session_start = now + timedelta(days=1)
     context.session_end = context.session_start + timedelta(hours=1)
-    Assignment.objects.create(
+    context.assignment = Assignment.objects.create(
         user=context.user,
         title="Calendar deadline assignment",
         course="Calendar course",
@@ -138,9 +138,10 @@ def step_account_has_coursework_events(context):
         canvas_course_id=4201,
         canvas_assignment_id=4302,
     )
-    plan = StudyPlan.objects.create(user=context.user)
-    StudySession.objects.create(
-        plan=plan,
+    context.session_assignment = session_assignment
+    context.plan = StudyPlan.objects.create(user=context.user)
+    context.session = StudySession.objects.create(
+        plan=context.plan,
         assignment=session_assignment,
         start=context.session_start,
         end=context.session_end,
@@ -169,10 +170,28 @@ def step_active_subscription_without_events(context):
 @when("a calendar client requests my feed")
 def step_calendar_client_requests_feed(context):
     """Fetch the current feed without a Canvas Plus login requirement."""
+    context.feed_response = fetch_feed(context)
+    context.events = read_events(context.feed_response)
+
+
+def fetch_feed(context):
+    """Fetch the subscription feed as a calendar client, blocking Canvas calls."""
     feed_path = reverse("calendar_feed", args=[context.feed_token])
     with patch("requests.get", side_effect=AssertionError("Canvas request made")):
-        context.feed_response = Client().get(feed_path)
-    context.events = read_events(context.feed_response)
+        return Client().get(feed_path)
+
+
+def refresh_feed(context):
+    """Fetch the feed again and return its parsed events."""
+    context.refreshed_events = read_events(fetch_feed(context))
+    return context.refreshed_events
+
+
+def find_event(events, title_fragment):
+    """Return the one event whose summary names the given assignment title."""
+    return next(
+        event for event in events if title_fragment in str(event["SUMMARY"])
+    )
 
 
 @then("the feed contains a point deadline with its assignment and course")
@@ -216,3 +235,134 @@ def step_feed_excludes_other_student(context):
 def step_receive_empty_calendar(context):
     """Check that an empty successful feed is a valid iCalendar document."""
     assert context.events == []
+
+
+@given("my calendar app has already loaded my feed")
+def step_calendar_app_loaded_feed(context):
+    """Load the feed once so later steps simulate the next refresh."""
+    context.feed_response = fetch_feed(context)
+    context.events = read_events(context.feed_response)
+
+
+@when("I add a new due-dated assignment")
+def step_add_new_deadline_assignment(context):
+    """Create a second deadline-bearing assignment for the student."""
+    context.new_assignment_due = timezone.now().replace(microsecond=0) + timedelta(
+        days=5
+    )
+    Assignment.objects.create(
+        user=context.user,
+        title="New deadline assignment",
+        course="Calendar course",
+        due_date=context.new_assignment_due,
+        canvas_course_id=4203,
+        canvas_assignment_id=4304,
+    )
+
+
+@when("I add a study session to my plan")
+def step_add_new_study_session(context):
+    """Schedule an extra session for a new assignment in the saved plan."""
+    context.new_session_start = timezone.now().replace(microsecond=0) + timedelta(
+        days=3
+    )
+    context.new_session_end = context.new_session_start + timedelta(hours=1)
+    new_assignment = Assignment.objects.create(
+        user=context.user,
+        title="New study assignment",
+        course="Calendar course",
+        canvas_course_id=4203,
+        canvas_assignment_id=4305,
+    )
+    StudySession.objects.create(
+        plan=context.plan,
+        assignment=new_assignment,
+        start=context.new_session_start,
+        end=context.new_session_end,
+    )
+
+
+@when("I reschedule my study session")
+def step_reschedule_study_session(context):
+    """Move the saved study session later by three hours."""
+    context.session.start += timedelta(hours=3)
+    context.session.end += timedelta(hours=3)
+    context.session.save(update_fields=["start", "end"])
+
+
+@when("I remove my assignment's due date")
+def step_remove_assignment_due_date(context):
+    """Clear the deadline from the existing assignment."""
+    context.assignment.due_date = None
+    context.assignment.save(update_fields=["due_date"])
+
+
+@when("I delete my saved study session")
+def step_delete_study_session(context):
+    """Delete the single saved study session."""
+    context.session.delete()
+
+
+@then("the next refresh of my feed shows the new deadline at its due time")
+def step_refresh_shows_new_deadline(context):
+    """Verify the added deadline appears as a point event at its due instant."""
+    events = refresh_feed(context)
+    deadline_event = find_event(events, "New deadline assignment")
+    assert "Calendar course" in str(deadline_event["SUMMARY"])
+    assert deadline_event.decoded("DTSTART") == context.new_assignment_due
+    assert "DTEND" not in deadline_event
+
+
+@then(
+    "the next refresh of my feed shows the new study session "
+    "with its start and end"
+)
+def step_refresh_shows_new_study_session(context):
+    """Verify the added session appears as a timed event with its bounds."""
+    events = refresh_feed(context)
+    session_event = find_event(events, "New study assignment")
+    assert "Calendar course" in str(session_event["SUMMARY"])
+    assert session_event.decoded("DTSTART") == context.new_session_start
+    assert session_event.decoded("DTEND") == context.new_session_end
+
+
+@then("the next refresh of my feed shows the study session at its new times")
+def step_refresh_shows_rescheduled_session(context):
+    """Verify the rescheduled session appears once at its new start and end."""
+    events = refresh_feed(context)
+    session_events = [
+        event
+        for event in events
+        if "Calendar study assignment" in str(event["SUMMARY"])
+    ]
+    assert len(session_events) == 1
+    assert session_events[0].decoded("DTSTART") == context.session.start
+    assert session_events[0].decoded("DTEND") == context.session.end
+
+
+@then(
+    "the next refresh of my feed no longer shows the deadline "
+    "but keeps the session"
+)
+def step_refresh_drops_deadline_keeps_session(context):
+    """Verify a cleared due date removes only the deadline event."""
+    events = refresh_feed(context)
+    summaries = [str(event["SUMMARY"]) for event in events]
+    assert all(
+        "Calendar deadline assignment" not in summary for summary in summaries
+    )
+    session_event = find_event(events, "Calendar study assignment")
+    assert session_event.decoded("DTSTART") == context.session_start
+    assert session_event.decoded("DTEND") == context.session_end
+
+
+@then("the next refresh of my feed no longer shows the deleted study session")
+def step_refresh_drops_deleted_session(context):
+    """Verify deleting the session removes only its event, not the deadline."""
+    events = refresh_feed(context)
+    summaries = [str(event["SUMMARY"]) for event in events]
+    assert all(
+        "Calendar study assignment" not in summary for summary in summaries
+    )
+    deadline_event = find_event(events, "Calendar deadline assignment")
+    assert deadline_event.decoded("DTSTART") == context.assignment_due
