@@ -7,6 +7,8 @@
     {% include "courses/includes/sandbox_grade.html" %}
   </section>
   {% if no_assignments %}<p role="status">No assignments in Canvas yet.</p>{% endif %}
+  {# Redrawn on every click; a slider can't change which categories have points #}
+  {% if weights_note %}<p role="status" id="weights-note" class="sandbox-note">{{ weights_note }}</p>{% endif %}
   {# The form shows even with no categories or assignments, so I can add my own #}
   {% if limit_reached %}<p role="status" class="sandbox-note">The limit is 25 made-up assignments.</p>{% endif %}
   {# Only sliders recalculate as I go; typing in a box waits until I leave it or click. #}

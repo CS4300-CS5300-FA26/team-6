@@ -12,7 +12,7 @@ from django.views.decorators.debug import sensitive_variables
 from accounts.canvas_client import get_course_grade, list_assignment_groups
 from .grades import current_grade
 from .sandbox import (Sandbox, SandboxCategory, SandboxRow, category_totals, sandbox_grade,
-                      starting_sandbox)
+                      starting_sandbox, weight_used)
 from .sandbox_actions import (MAX_CATEGORIES, MAX_MADE_UP, Refused, adjusted, ceilings,
                               made_up_count)
 from .sandbox_forms import TriedScoresForm
@@ -99,6 +99,20 @@ def _total_text(category, total, rows):
     return f"{score(total[0])} / {score(total[1])}"
 
 
+def _weights_note(sandbox, rows):
+    """What the grade does with weights that don't add to 100, or None when they do."""
+    used = weight_used({category.id: category.weight for category in sandbox.categories}, rows)
+    if not sandbox.weighted or used is None or used == 100:
+        return None
+    if not used:
+        return ("Weights add to 0%, so nothing counts toward your grade. "
+                "Give a category some weight.")
+    if used < 100:
+        return f"Weights add to {score(used)}%. Canvas scales them up to 100%."
+    return (f"Weights add to {score(used)}%. The extra {score(used - 100)}% counts as extra "
+            "credit, as in Canvas. If your syllabus adds to 100%, lower another category.")
+
+
 def _results(starting, current):
     """The grade, category totals, and rows to show, marking rows I've changed."""
     rows = current.counted_rows()
@@ -120,6 +134,7 @@ def _results(starting, current):
     return {
         "sandbox_grade": "—" if grade is None else f"{score(grade)}%",
         "weighted": current.weighted,
+        "weights_note": _weights_note(current, rows),
         "limit_reached": made_up_count(rows) >= MAX_MADE_UP,
         "category_limit_reached": len(current.categories) >= MAX_CATEGORIES,
         # About Canvas, so made-up assignments don't change it

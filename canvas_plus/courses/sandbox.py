@@ -127,6 +127,15 @@ def category_totals(rows):
     return totals
 
 
+def weight_used(weights, rows):
+    """The weights the grade uses, added exactly: categories with points possible among
+    assignments that count. None when no category has any."""
+    graded = [category for category, (_, possible) in category_totals(rows).items() if possible]
+    if not graded:
+        return None
+    return sum((Decimal(str(weights[category])) for category in graded), Decimal(0))
+
+
 def sandbox_grade(weights, rows, weighted=True):
     """The course grade from the assignments that count, or None when nothing counts.
 
