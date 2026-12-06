@@ -29,8 +29,8 @@
     <!-- Render the effort estimate field and its validation errors. -->
     {{ form.as_p }}
 
-    <!-- Submit the student's manual estimate. -->
-    <button type="submit">
+    <!-- Submit the student's manual estimate with an explicit action value. -->
+    <button type="submit" name="action" value="manual">
         Save Estimate
     </button>
 
