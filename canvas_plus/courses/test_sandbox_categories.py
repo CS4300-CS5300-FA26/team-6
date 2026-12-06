@@ -465,3 +465,70 @@ class DeleteCategoryTests(CategoryTestCase):
         self.assertIsNotNone(self.category(response, "Exams").find(
             "input", attrs={"aria-label": "Score for Final"}), "Final isn't back in Exams")
         self.assertEqual(self.grade(response), "94.67%")
+
+
+UNDER_100 = "Weights add to 80%. Canvas scales them up to 100%."
+OVER_100 = ("Weights add to 105%. The extra 5% counts as extra credit, as in Canvas. "
+            "If your syllabus adds to 100%, lower another category.")
+NO_WEIGHT = ("Weights add to 0%, so nothing counts toward your grade. "
+             "Give a category some weight.")
+
+
+@pytest.mark.integration
+@patch("courses.views.list_courses", return_value=[CURRENT_COURSE])
+class WeightsNoteTests(CategoryTestCase):
+    """When my weights don't add to 100, I'm told what the grade does about it."""
+
+    def note(self, response):
+        """The weights note's text, or None when there isn't one."""
+        note = BeautifulSoup(response.content, "html.parser").find(id="weights-note")
+        return None if note is None else note.get_text(" ", strip=True)
+
+    def test_weights_under_100_are_scaled_up(self, _list_courses):
+        """Exams at 40 and homework at 40: (0.95333 * 40 + 0.90 * 40) / 80 = 92.67."""
+        response = self.click(self.client.get(self.url), "weight-1", {"weight-1": "40"})
+
+        self.assertEqual(self.note(response), UNDER_100)
+        self.assertEqual(self.grade(response), "92.67%")
+
+    def test_weights_over_100_are_extra_credit(self, _list_courses):
+        """Participation at 5% on top of 100 adds 5 points: 93.2 + 5 = 98.2."""
+        response = self.add_category(self.client.get(self.url), "Participation", "5")
+        response = self.click(response, "add-added-1", {"new-added-1-name": "Attendance",
+                                                        "new-added-1-points": "10"})
+
+        self.assertEqual(self.note(response), OVER_100)
+        self.assertEqual(self.grade(response), "98.2%")
+
+    def test_weights_adding_to_exactly_100_have_no_note(self, _list_courses):
+        """33.33 + 33.33 + 33.34 is 100, though plain decimals add it to 100.00000000000001."""
+        self.assertIsNone(self.note(self.client.get(self.url)), "60 + 40 has a note")
+        response = self.click(self.client.get(self.url), "weight-1", {"weight-1": "33.33"})
+        response = self.click(response, "weight-2", {"weight-2": "33.33"})
+        self.assertIn("Weights add to 66.66%", self.note(response) or "")
+
+        response = self.add_category(response, "Labs", "33.34")
+        response = self.click(response, "add-added-1", {"new-added-1-name": "Lab 1",
+                                                        "new-added-1-points": "10"})
+
+        self.assertIsNone(self.note(response))
+
+    def test_only_categories_that_count_are_added(self, _list_courses):
+        """An empty category isn't counted, and neither is one I turned off, as in the grade."""
+        response = self.add_category(self.client.get(self.url), "Labs", "20")
+        self.assertIsNone(self.note(response), "The empty Labs category was counted")
+
+        response = self.click(response, "category_off-2")
+
+        self.assertEqual(self.note(response), "Weights add to 60%. Canvas scales them up to 100%.")
+
+    def test_no_weight_anywhere_says_why_there_is_no_grade(self, _list_courses):
+        """With every weight at 0 the grade is a dash; a course using total points has no note."""
+        self.canvas_groups.return_value = [{**group, "group_weight": 0} for group in GROUPS]
+        response = self.client.get(self.url)
+        self.assertEqual(self.note(response), NO_WEIGHT)
+        self.assertEqual(self.grade(response), "—")
+
+        self.canvas_grade.return_value = {**CANVAS_GRADE, "apply_assignment_group_weights": False}
+
+        self.assertIsNone(self.note(self.client.get(self.url)))
