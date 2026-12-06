@@ -60,6 +60,8 @@
                   {% include "courses/includes/sandbox_value.html" %}
                 </div>
                 {% if item.row.editable %}
+                  {# For a score a slider can't easily land on, like 6.5; sent when I leave the box #}
+                  <label class="sandbox-max">Score {% include "courses/includes/sandbox_typed.html" %}</label>
                   {# Leaving the box sends my current scores and the new max, then redraws the sandbox #}
                   <label class="sandbox-max">Max points
                     <input type="number" min="0" max="10000" step="any" name="max-{{ item.row.assignment_id }}"
@@ -67,6 +69,9 @@
                            hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML" hx-disabled-elt="#sandbox-form button"
                            hx-trigger="change" hx-vals='{"action": "max-{{ item.row.assignment_id }}"}'>
                   </label>
+                  {% if score_problem.assignment_id == item.row.assignment_id %}
+                    <p role="alert" class="sandbox-problem">{{ score_problem.message }}</p>
+                  {% endif %}
                   {% if max_problem.assignment_id == item.row.assignment_id %}
                     <p role="alert" class="sandbox-problem">{{ max_problem.message }}</p>
                   {% endif %}

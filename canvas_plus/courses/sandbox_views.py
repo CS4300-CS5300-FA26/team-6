@@ -17,7 +17,7 @@ from accounts.canvas_client import (MAX_ASSIGNMENT_POINTS, get_course_grade,
 from .grades import current_grade
 from .sandbox import (SandboxCategory, SandboxRow, category_totals, sandbox_grade,
                       starting_sandbox)
-from .templatetags.scores import score
+from .templatetags.scores import exact, score
 from .views import _current_courses, _load_from_canvas
 
 TEMPLATE = "courses/grade_sandbox.html"
@@ -43,13 +43,15 @@ def _has_control_characters(text):
 
 
 class PointsField(forms.FloatField):
-    """Points typed as a plain number more than 0 and up to 10,000.
+    """Points typed as a plain number, up to a top (10,000 unless a slider's top is given).
 
-    0 isn't allowed, since Canvas counts a score on a 0-point assignment as extra credit.
+    A max or a made-up assignment's points must be more than 0, since Canvas counts a score
+    on a 0-point assignment as extra credit; a score I type may be 0.
     """
 
-    def __init__(self):
-        super().__init__(max_value=MAX_ASSIGNMENT_POINTS)
+    def __init__(self, top=MAX_ASSIGNMENT_POINTS, zero_allowed=False):
+        super().__init__(min_value=0, max_value=top)
+        self.zero_allowed = zero_allowed
 
     def to_python(self, value):
         text = str(value or "").strip()
@@ -59,7 +61,7 @@ class PointsField(forms.FloatField):
 
     def validate(self, value):
         super().validate(value)
-        if value <= 0:
+        if value <= 0 and not self.zero_allowed:
             raise forms.ValidationError("Points must be more than 0.", code="min_value")
 
 
@@ -212,6 +214,23 @@ def _reset_changes(row, starting_rows):
     return None if start is None else asdict(start)
 
 
+def _typed_changes(row, value, top):
+    """The exact score I typed for a movable assignment, from 0 to its slider's top.
+
+    None when the assignment can't move; Refused when what I typed isn't valid.
+    """
+    if not row.editable:
+        return None
+    try:
+        typed = PointsField(top=top, zero_allowed=True).clean(value)
+    except forms.ValidationError as error:
+        message = (f"Scores must be a number from 0 to {exact(top)}, "
+                   "with at most 2 decimal places.")
+        raise Refused({"score_problem": {"assignment_id": row.assignment_id,
+                                         "message": message}}) from error
+    return {"score": typed}
+
+
 def _adjusted(categories, starting_rows, rows, action, data):
     """My rows after one click, or None for an action the sandbox can't do."""
     if action == "reset-all":
@@ -228,6 +247,9 @@ def _adjusted(categories, starting_rows, rows, action, data):
         changes = _reset_changes(clicked, starting_rows)
     elif verb == "max":
         changes = _max_changes(clicked, data.get(f"max-{target}"))
+    elif verb == "type":
+        top = _ceilings(starting_rows, rows)[clicked.assignment_id]
+        changes = _typed_changes(clicked, data.get(f"typed-{target}"), top)
     else:
         changes = ACTIONS.get(verb)
     if changes is None:
@@ -293,8 +315,8 @@ def _recalculate(request, course_id):
     if action is None:
         # A slider keeps nothing: a click sends every slider's value anyway, and a slow
         # slider request saved after a click would undo it.
-        return render(request, RESULTS_TEMPLATE, _results(categories, starting_rows, rows,
-                                                          weighted))
+        return render(request, RESULTS_TEMPLATE, {
+            **_results(categories, starting_rows, rows, weighted), "course": {"id": course_id}})
     shown = {}
     try:
         rows = _adjusted(categories, starting_rows, rows, action, request.POST)
