@@ -57,6 +57,7 @@
           {% if problem.category == group.category.id %}<p role="alert" class="sandbox-problem">{{ problem.message }}</p>{% endif %}
           <label>Name
             <input type="text" name="name-{{ group.category.id }}" maxlength="80" value="{{ group.category.name }}"
+                   aria-label="Name for {{ group.category.name }}"
                    hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML" hx-disabled-elt="#sandbox-form button"
                    hx-trigger="change" hx-vals='{"action": "rename-{{ group.category.id }}"}'>
           </label>
@@ -67,6 +68,7 @@
               {# id lets htmx give the cursor back to the redrawn box. A button clicked within #}
               {# 0.3 s of a change redraws first, and the box shows the weight in use again. #}
               <input type="number" id="weight-{{ group.category.id }}" name="weight-{{ group.category.id }}" min="0" max="100" step="any" value="{{ group.category.weight|exact }}"
+                     aria-label="Weight for {{ group.category.name }}"
                      hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML" hx-disabled-elt="#sandbox-form button"
                      hx-trigger="change delay:300ms" hx-vals='{"action": "weight-{{ group.category.id }}"}'>
             </label>

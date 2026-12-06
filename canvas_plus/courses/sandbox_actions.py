@@ -216,8 +216,18 @@ def _with_home_categories(starting, sandbox):
             later = next((place for place, found in enumerate(categories)
                           if order.get(found.id, len(order)) > order[category.id]),
                          len(categories))
-            categories.insert(later, category)
+            categories.insert(later, replace(category, name=_unused_name(category, categories)))
     return replace(sandbox, categories=categories)
+
+
+def _unused_name(category, categories):
+    """A restored Canvas category's name, marked when I've since given it to my own."""
+    names = [found.name for found in categories]
+    name, number = category.name, 1
+    while taken_by(name, names):
+        name = f"{category.name} (Canvas)" if number == 1 else f"{category.name} (Canvas {number})"
+        number += 1
+    return name
 
 
 def _move_changes(row, category_id, categories):
