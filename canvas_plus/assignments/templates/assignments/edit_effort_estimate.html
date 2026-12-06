@@ -34,6 +34,18 @@
         Save Estimate
     </button>
 
+    <!-- Explicit automatic estimation action; disabled when quota is reached. -->
+    {% if quota_reached %}
+        <p>Automatic estimation limit reached. You have used all {{ ai_call_limit }} calls in the last 60 minutes.</p>
+        <button type="submit" name="action" value="automatic" disabled>
+            Estimate for me
+        </button>
+    {% else %}
+        <button type="submit" name="action" value="automatic">
+            Estimate for me
+        </button>
+    {% endif %}
+
 </form>
 
 {% endblock %}

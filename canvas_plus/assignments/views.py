@@ -32,6 +32,7 @@ from .sync import sync_canvas_assignments_if_needed
 from .uploads import save_attachments, validate_batch
 from .week import this_week_context
 from .forms import EffortEstimateForm 
+from .effort_estimation import AI_CALL_LIMIT, ai_call_quota_reached
 from study_plan.effort_estimation import estimate_and_save_assignment_effort
 from study_plan.exceptions import StudyPlanError
 from study_plan.generate import generate_plan
@@ -461,6 +462,8 @@ def edit_effort_estimate(request, course_id, assignment_id):
         else:
             form = EffortEstimateForm()
 
+    quota_reached = ai_call_quota_reached(request.user)
+
     # Display the manual effort-estimate form.
     return render(
         request,
@@ -468,5 +471,7 @@ def edit_effort_estimate(request, course_id, assignment_id):
         {
             "form": form,
             "assignment": canvas_assignment,
+            "quota_reached": quota_reached,
+            "ai_call_limit": AI_CALL_LIMIT,
         },
     )
