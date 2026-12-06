@@ -218,3 +218,69 @@ class LoginRateLimitTests(TestCase):
             self.assertEqual(response.status_code, 302)
             self.assertIn("_auth_user_id", client.session)
             sleep_mock.assert_not_called()
+
+    def test_success_clears_account_failures_but_preserves_ip_failures(self):
+        """A successful login resets account failures, not source-IP failures."""
+        current_time = [timezone.now()]
+        shared_ip = "198.51.100.40"
+
+        def post_login(username, password, address):
+            client = Client()
+            response = client.post(
+                "/accounts/login/",
+                {"username": username, "password": password},
+                REMOTE_ADDR=address,
+            )
+            return client, response
+
+        with patch(
+            "django.utils.timezone.now", side_effect=lambda: current_time[0]
+        ):
+            for attempt in range(4):
+                _, response = post_login(
+                    self.user.username,
+                    "wrong-password",
+                    f"192.0.2.{attempt + 1}",
+                )
+                self.assertEqual(response.status_code, 200)
+
+            for attempt in range(14):
+                _, response = post_login(
+                    f"unknown-ip-account-{attempt}",
+                    "wrong-password",
+                    shared_ip,
+                )
+                self.assertEqual(response.status_code, 200)
+
+            client, response = post_login(
+                self.user.username, "s3cure-Pass-99", shared_ip
+            )
+            self.assertEqual(response.status_code, 302)
+            self.assertIn("_auth_user_id", client.session)
+
+            for attempt in range(4):
+                _, response = post_login(
+                    self.user.username,
+                    "wrong-password",
+                    f"203.0.113.{attempt + 1}",
+                )
+                self.assertEqual(response.status_code, 200)
+
+            client, response = post_login(
+                self.user.username,
+                "s3cure-Pass-99",
+                "203.0.113.5",
+            )
+            self.assertEqual(response.status_code, 302)
+            self.assertIn("_auth_user_id", client.session)
+
+            _, response = post_login(
+                "another-unknown-account", "wrong-password", shared_ip
+            )
+            self.assertEqual(response.status_code, 200)
+
+            client, response = post_login(
+                self.user.username, "s3cure-Pass-99", shared_ip
+            )
+            self.assertEqual(response.status_code, 200)
+            self.assertNotIn("_auth_user_id", client.session)
