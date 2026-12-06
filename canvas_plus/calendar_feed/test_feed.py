@@ -196,6 +196,255 @@ def test_source_deletion_removes_events_and_source_updates_refresh_them(
     assert deleted_events == []
 
 
+def test_new_deadline_appears_on_next_fetch(client, django_user_model):
+    """A deadline created after the first fetch appears in the next fetch."""
+    user = django_user_model.objects.create_user(username="new-deadline-owner")
+    token = "new-deadline-feed-secret"
+    create_subscription(user, token)
+
+    with patch("requests.get", side_effect=AssertionError("Canvas request made")):
+        assert request_events(client, token) == []
+
+        due_date = timezone.now().replace(microsecond=0) + timedelta(days=3)
+        assignment = Assignment.objects.create(
+            user=user,
+            title="Newly added deadline",
+            course="New deadline course",
+            due_date=due_date,
+            canvas_course_id=1801,
+            canvas_assignment_id=1901,
+        )
+
+        events = request_events(client, token)
+
+    assert len(events) == 1
+    event = events[0]
+    assert str(event["SUMMARY"]) == f"{assignment.title} - {assignment.course}"
+    assert str(event["UID"]) == f"assignment-{assignment.pk}@canvas-plus"
+    assert event.decoded("DTSTART") == due_date
+    assert "DTEND" not in event
+
+
+def test_new_study_session_appears_as_timed_event_on_next_fetch(
+    client, django_user_model
+):
+    """A session saved after the first fetch appears with its start and end."""
+    user = django_user_model.objects.create_user(username="new-session-owner")
+    token = "new-session-feed-secret"
+    create_subscription(user, token)
+
+    with patch("requests.get", side_effect=AssertionError("Canvas request made")):
+        assert request_events(client, token) == []
+
+        session_assignment = Assignment.objects.create(
+            user=user,
+            title="New session assignment",
+            course="New session course",
+            canvas_course_id=1802,
+            canvas_assignment_id=1902,
+        )
+        session_start = timezone.now().replace(microsecond=0) + timedelta(days=1)
+        session_end = session_start + timedelta(hours=1)
+        session = StudySession.objects.create(
+            plan=StudyPlan.objects.create(user=user),
+            assignment=session_assignment,
+            start=session_start,
+            end=session_end,
+        )
+
+        events = request_events(client, token)
+
+    assert len(events) == 1
+    event = events[0]
+    assert str(event["SUMMARY"]) == (
+        f"{session_assignment.title} - {session_assignment.course}"
+    )
+    assert str(event["UID"]) == f"session-{session.pk}@canvas-plus"
+    assert event.decoded("DTSTART") == session_start
+    assert event.decoded("DTEND") == session_end
+
+
+def test_cleared_due_date_removes_deadline_and_keeps_other_events(
+    client, django_user_model
+):
+    """Clearing an assignment's due date drops only its deadline event."""
+    user = django_user_model.objects.create_user(username="cleared-deadline-owner")
+    token = "cleared-deadline-feed-secret"
+    create_subscription(user, token)
+    assignment = Assignment.objects.create(
+        user=user,
+        title="Deadline to clear",
+        course="Cleared deadline course",
+        due_date=timezone.now().replace(microsecond=0) + timedelta(days=2),
+        canvas_course_id=1803,
+        canvas_assignment_id=1903,
+    )
+    session_assignment = Assignment.objects.create(
+        user=user,
+        title="Session kept after clearing",
+        course="Cleared deadline course",
+        canvas_course_id=1804,
+        canvas_assignment_id=1904,
+    )
+    session = StudySession.objects.create(
+        plan=StudyPlan.objects.create(user=user),
+        assignment=session_assignment,
+        start=timezone.now().replace(microsecond=0) + timedelta(days=1),
+        end=timezone.now().replace(microsecond=0) + timedelta(days=1, hours=1),
+    )
+
+    with patch("requests.get", side_effect=AssertionError("Canvas request made")):
+        initial_events = request_events(client, token)
+        assert len(initial_events) == 2
+        session_uid = str(
+            next(
+                event
+                for event in initial_events
+                if "Session kept after clearing" in str(event["SUMMARY"])
+            )["UID"]
+        )
+
+        assignment.due_date = None
+        assignment.save(update_fields=["due_date"])
+
+        refreshed_events = request_events(client, token)
+
+    assert len(refreshed_events) == 1
+    remaining = refreshed_events[0]
+    assert "Session kept after clearing" in str(remaining["SUMMARY"])
+    assert str(remaining["UID"]) == session_uid
+    assert remaining.decoded("DTSTART") == session.start
+
+
+def test_deleted_single_session_removes_only_its_event(client, django_user_model):
+    """Deleting one session leaves its sibling session's event in place."""
+    user = django_user_model.objects.create_user(username="single-session-delete")
+    token = "single-session-delete-secret"
+    create_subscription(user, token)
+    plan = StudyPlan.objects.create(user=user)
+    session_assignment = Assignment.objects.create(
+        user=user,
+        title="Two-session assignment",
+        course="Two-session course",
+        canvas_course_id=1805,
+        canvas_assignment_id=1905,
+    )
+    kept_session = StudySession.objects.create(
+        plan=plan,
+        assignment=session_assignment,
+        start=timezone.now().replace(microsecond=0) + timedelta(days=1),
+        end=timezone.now().replace(microsecond=0) + timedelta(days=1, hours=1),
+    )
+    deleted_session = StudySession.objects.create(
+        plan=plan,
+        assignment=session_assignment,
+        start=timezone.now().replace(microsecond=0) + timedelta(days=2),
+        end=timezone.now().replace(microsecond=0) + timedelta(days=2, hours=1),
+    )
+
+    with patch("requests.get", side_effect=AssertionError("Canvas request made")):
+        initial_events = request_events(client, token)
+        assert len(initial_events) == 2
+        kept_uid = f"session-{kept_session.pk}@canvas-plus"
+        deleted_uid = f"session-{deleted_session.pk}@canvas-plus"
+        assert {str(event["UID"]) for event in initial_events} == {
+            kept_uid,
+            deleted_uid,
+        }
+
+        deleted_session.delete()
+
+        refreshed_events = request_events(client, token)
+
+    assert len(refreshed_events) == 1
+    remaining = refreshed_events[0]
+    assert str(remaining["UID"]) == kept_uid
+    assert remaining.decoded("DTSTART") == kept_session.start
+
+
+def test_deleted_assignment_removes_deadline_and_session_events(
+    client, django_user_model
+):
+    """Deleting an assignment cascades away its deadline and session events."""
+    user = django_user_model.objects.create_user(username="cascade-delete-owner")
+    token = "cascade-delete-feed-secret"
+    create_subscription(user, token)
+    assignment = Assignment.objects.create(
+        user=user,
+        title="Assignment to delete",
+        course="Cascade delete course",
+        due_date=timezone.now().replace(microsecond=0) + timedelta(days=2),
+        canvas_course_id=1806,
+        canvas_assignment_id=1906,
+    )
+    StudySession.objects.create(
+        plan=StudyPlan.objects.create(user=user),
+        assignment=assignment,
+        start=timezone.now().replace(microsecond=0) + timedelta(days=1),
+        end=timezone.now().replace(microsecond=0) + timedelta(days=1, hours=1),
+    )
+
+    with patch("requests.get", side_effect=AssertionError("Canvas request made")):
+        assert len(request_events(client, token)) == 2
+
+        assignment.delete()
+
+        assert request_events(client, token) == []
+
+
+def test_unchanged_events_keep_their_uids_across_fetches(client, django_user_model):
+    """Refetching without changes returns the same event identifiers."""
+    user = django_user_model.objects.create_user(username="stable-uid-owner")
+    token = "stable-uid-feed-secret"
+    create_subscription(user, token)
+    Assignment.objects.create(
+        user=user,
+        title="Stable deadline assignment",
+        course="Stable uid course",
+        due_date=timezone.now().replace(microsecond=0) + timedelta(days=2),
+        canvas_course_id=1807,
+        canvas_assignment_id=1907,
+    )
+    session_assignment = Assignment.objects.create(
+        user=user,
+        title="Stable session assignment",
+        course="Stable uid course",
+        canvas_course_id=1808,
+        canvas_assignment_id=1908,
+    )
+    StudySession.objects.create(
+        plan=StudyPlan.objects.create(user=user),
+        assignment=session_assignment,
+        start=timezone.now().replace(microsecond=0) + timedelta(days=1),
+        end=timezone.now().replace(microsecond=0) + timedelta(days=1, hours=1),
+    )
+
+    with patch("requests.get", side_effect=AssertionError("Canvas request made")):
+        initial_events = request_events(client, token)
+        refreshed_events = request_events(client, token)
+
+    assert len(initial_events) == 2
+    assert {str(event["UID"]) for event in refreshed_events} == {
+        str(event["UID"]) for event in initial_events
+    }
+
+
+def test_feed_response_is_marked_non_cacheable(client, django_user_model):
+    """The feed response forbids clients and intermediaries from caching it."""
+    user = django_user_model.objects.create_user(username="non-cacheable-owner")
+    token = "non-cacheable-feed-secret"
+    create_subscription(user, token)
+
+    with patch("requests.get", side_effect=AssertionError("Canvas request made")):
+        response = request_calendar(client, token)
+
+    assert response.status_code == 200
+    directives = {
+        directive.strip() for directive in response["Cache-Control"].split(",")
+    }
+    assert {"max-age=0", "no-cache", "no-store"} <= directives
+
+
 def test_feed_includes_all_events_above_1000(client, django_user_model):
     """The feed includes every eligible event and does not cap at 1,000."""
     user = django_user_model.objects.create_user(username="large-feed-owner")
