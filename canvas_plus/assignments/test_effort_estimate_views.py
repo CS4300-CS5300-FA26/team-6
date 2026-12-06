@@ -327,20 +327,18 @@ def test_saved_effort_estimate_appears_on_assignment_list(
 @pytest.mark.django_db
 @patch("assignments.views.estimate_and_save_assignment_effort")
 @patch("assignments.views.load_canvas_context")
-def test_opening_effort_page_generates_automatic_estimate(
+def test_opening_effort_page_is_read_only_for_new_assignment(
     load_canvas_context_mock,
     estimate_and_save_mock,
     client,
 ):
-    """Opening the effort page should generate an estimate for a new assignment."""
+    """Opening the effort page must not create or estimate a new assignment."""
 
-    # Create and log in the student.
     user = get_user_model().objects.create_user(
-        username="automatic-effort-user",
+        username="read-only-effort-user",
     )
     client.force_login(user)
 
-    # Mock the Canvas assignment returned to the effort-edit view.
     load_canvas_context_mock.return_value = {
         "assignments": [
             {
@@ -363,63 +361,16 @@ def test_opening_effort_page_generates_automatic_estimate(
         "assignments_unavailable_message": "",
     }
 
-    # Mimic the real estimator by saving an automatic estimate.
-    def save_fake_estimate(assignment, assignment_information):
-        # Confirm the Canvas description reaches the estimator.
-        assert "five-page research paper" in assignment_information
+    response = client.get(reverse("edit_effort_estimate", args=[42, 101]))
 
-        # Save the same fields the real estimator would update.
-        assignment.estimated_effort_minutes = 90
-        assignment.effort_estimate_source = "automatic"
-        assignment.save(
-            update_fields=[
-                "estimated_effort_minutes",
-                "effort_estimate_source",
-            ]
-        )
-
-    estimate_and_save_mock.side_effect = save_fake_estimate
-
-    # Open the real effort-estimation page.
-    response = client.get(
-        reverse(
-            "edit_effort_estimate",
-            args=[42, 101],
-        )
-    )
-
-    # The page should render successfully.
     assert response.status_code == 200
-
-    # The effort page should create the local Assignment.
-    assignment = Assignment.objects.get(
+    assert not Assignment.objects.filter(
         user=user,
         canvas_course_id=42,
         canvas_assignment_id=101,
-    )
-
-    # The automatic estimate should have been persisted.
-    assert assignment.estimated_effort_minutes == 90
-    assert assignment.effort_estimate_source == "automatic"
-    assert assignment.description == (
-        "Write a five-page research paper using at least five academic sources."
-    )
-
-    # The live view should have called the estimator exactly once.
-    estimate_and_save_mock.assert_called_once()
-
-    # A later visit uses the saved local assignment rather than Canvas data.
-    response = client.get(
-        reverse("edit_effort_estimate", args=[42, 101])
-    )
-
-    assert response.status_code == 200
-    assignment.refresh_from_db()
-    assert assignment.estimated_effort_minutes == 90
-    assert assignment.effort_estimate_source == "automatic"
-    assert response.context["form"]["estimated_effort_minutes"].value() == 90
-    estimate_and_save_mock.assert_called_once()
-
+    ).exists()
+    assert response.context["form"]["estimated_effort_minutes"].value() is None
+    estimate_and_save_mock.assert_not_called()
 
 @pytest.mark.django_db
 @patch("study_plan.effort_estimation.infer")
