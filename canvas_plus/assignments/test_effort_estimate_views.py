@@ -426,3 +426,78 @@ def test_existing_assignment_gets_automatic_estimate_from_assignment_list(
     assert b"90 minutes" in edit_response.content
     assert Assignment.objects.filter(user=user, canvas_assignment_id=101).count() == 1
     infer_mock.assert_called_once()
+
+@pytest.mark.django_db
+@patch("study_plan.effort_estimation.infer")
+@patch("assignments.views.estimate_and_save_assignment_effort")
+@patch("assignments.views.load_canvas_context")
+def test_safe_and_unsupported_methods_on_effort_page(
+    load_canvas_context_mock, estimate_mock, infer_mock, client,
+):
+    """HEAD and OPTIONS are side-effect-free; unsupported methods are rejected."""
+    user = get_user_model().objects.create_user(username="method-regression-owner")
+    client.force_login(user)
+
+    load_canvas_context_mock.return_value = {
+        "assignments": [{
+            "canvas_assignment_id": 101,
+            "canvas_course_id": 42,
+            "title": "Research Paper",
+            "course_name": "CS 4300",
+            "due_date": timezone.now(),
+            "submitted": False,
+            "priority": "Normal",
+            "description": "Write a five-page research paper.",
+        }],
+        "canvas_connection_expired": False,
+        "canvas_connection_missing": False,
+        "assignments_unavailable": False,
+        "assignments_unavailable_message": "",
+    }
+
+    edit_url = reverse("edit_effort_estimate", args=[42, 101])
+
+    head_response = client.head(edit_url)
+    assert head_response.status_code == 200
+
+    options_response = client.options(edit_url)
+    assert options_response.status_code == 200
+
+    assert not Assignment.objects.filter(
+        user=user,
+        canvas_course_id=42,
+        canvas_assignment_id=101,
+    ).exists()
+
+    existing = Assignment.objects.create(
+        user=user,
+        canvas_course_id=42,
+        canvas_assignment_id=102,
+        title="Existing Paper",
+        course="CS 4300",
+        due_date=timezone.now(),
+        estimated_effort_minutes=90,
+        effort_estimate_source="automatic",
+    )
+
+    existing_url = reverse("edit_effort_estimate", args=[42, 102])
+    assert client.head(existing_url).status_code == 200
+    assert client.options(existing_url).status_code == 200
+
+    existing.refresh_from_db()
+    assert existing.estimated_effort_minutes == 90
+    assert existing.effort_estimate_source == "automatic"
+    estimate_mock.assert_not_called()
+    infer_mock.assert_not_called()
+
+    for method in ("put", "patch", "delete"):
+        response = getattr(client, method)(edit_url)
+        assert response.status_code == 405
+
+    assert not Assignment.objects.filter(
+        user=user,
+        canvas_course_id=42,
+        canvas_assignment_id=101,
+    ).exists()
+    estimate_mock.assert_not_called()
+    infer_mock.assert_not_called()
