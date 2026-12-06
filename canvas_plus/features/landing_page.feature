@@ -22,7 +22,7 @@ Feature: Landing page for logged-out visitors
   Scenario Outline: Failed login from the homepage
     Given I have an account
     When I log in from the homepage with <problem>
-    Then I am on the login page with the message "Please enter a correct username and password"
+    Then I am on the login page with the message "Unable to sign in. Check your username and password, or try again later."
     And I am still logged out
 
     Examples:
