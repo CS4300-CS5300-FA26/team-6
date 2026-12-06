@@ -399,36 +399,48 @@ def edit_effort_estimate(request, course_id, assignment_id):
     # Handle a submitted manual estimate.
     if request.method == "POST":
 
-        # If no local row exists yet, create an unsaved Assignment
-        # from the verified Canvas snapshot.
-        if local_assignment is None:
-            local_assignment = Assignment(
-                user=request.user,
-                canvas_course_id=course_id,
-                canvas_assignment_id=assignment_id,
-                title=canvas_assignment["title"],
-                course=canvas_assignment["course_name"],
-                due_date=canvas_assignment["due_date"],
-                description=canvas_assignment.get("description"),
+        # Handle only explicit state-changing POST actions.
+        action = request.POST.get("action", "manual")
+
+        if action == "manual":
+            # If no local row exists yet, create an unsaved Assignment
+            # from the verified Canvas snapshot.
+            if local_assignment is None:
+                local_assignment = Assignment(
+                    user=request.user,
+                    canvas_course_id=course_id,
+                    canvas_assignment_id=assignment_id,
+                    title=canvas_assignment["title"],
+                    course=canvas_assignment["course_name"],
+                    due_date=canvas_assignment["due_date"],
+                    description=canvas_assignment.get("description"),
+                )
+
+            # Bind the submitted estimate to the local Assignment.
+            form = EffortEstimateForm(
+                request.POST,
+                instance=local_assignment,
             )
 
-        # Bind the submitted estimate to the local Assignment.
-        form = EffortEstimateForm(
-            request.POST,
-            instance=local_assignment,
-        )
+            # Save a valid student-entered estimate.
+            if form.is_valid():
+                updated_assignment = form.save(commit=False)
 
-        # Save a valid student-entered estimate.
-        if form.is_valid():
-            updated_assignment = form.save(commit=False)
+                # Record that the student manually entered or changed the value.
+                updated_assignment.effort_estimate_source = "manual"
 
-            # Record that the student manually entered or changed the value.
-            updated_assignment.effort_estimate_source = "manual"
+                # Save the new local row or update the existing one.
+                updated_assignment.save()
 
-            # Save the new local row or update the existing one.
-            updated_assignment.save()
+                return redirect("assignment_list")
 
-            return redirect("assignment_list")
+        else:
+            # Automatic handling is implemented behind the explicit automatic
+            # action in the US2 slice. Unknown or bypass fields never save.
+            form = EffortEstimateForm(
+                request.POST,
+                instance=local_assignment,
+            ) if local_assignment is not None else EffortEstimateForm(request.POST)
 
     else:
         # GET rendering is read-only. Existing estimates are displayed from
