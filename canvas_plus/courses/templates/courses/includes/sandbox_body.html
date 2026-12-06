@@ -198,7 +198,8 @@
       </section>
     {% endfor %}
     {% if category_limit_reached %}
-      <p role="status" class="sandbox-note">The limit is 15 categories.</p>
+      <p role="status" class="sandbox-note">The limit is 15 categories.{% if deleted_from_canvas %}
+        Canvas categories you deleted still count, since resetting an assignment can bring them back.{% endif %}</p>
     {% else %}
       <fieldset class="sandbox-add" id="add-category">
         <legend>Add a category</legend>

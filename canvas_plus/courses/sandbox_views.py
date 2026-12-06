@@ -13,8 +13,8 @@ from accounts.canvas_client import get_course_grade, list_assignment_groups
 from .grades import current_grade
 from .sandbox import (Sandbox, SandboxCategory, SandboxRow, category_totals, sandbox_grade,
                       starting_sandbox, weight_used)
-from .sandbox_actions import (MAX_CATEGORIES, MAX_MADE_UP, Refused, adjusted, ceilings,
-                              made_up_count)
+from .sandbox_actions import (MAX_MADE_UP, Refused, adjusted, category_limit_reached, ceilings,
+                              deleted_from_canvas, made_up_count)
 from .sandbox_forms import TriedScoresForm
 from .templatetags.scores import score
 from .views import _current_courses, _load_from_canvas
@@ -136,7 +136,8 @@ def _results(starting, current):
         "weighted": current.weighted,
         "weights_note": _weights_note(current, rows),
         "limit_reached": made_up_count(rows) >= MAX_MADE_UP,
-        "category_limit_reached": len(current.categories) >= MAX_CATEGORIES,
+        "category_limit_reached": category_limit_reached(starting, current),
+        "deleted_from_canvas": bool(deleted_from_canvas(starting, current)),
         # About Canvas, so made-up assignments don't change it
         "no_assignments": not starting.rows,
         "categories": categories,

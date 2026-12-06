@@ -37,6 +37,17 @@ def ceilings(starting_rows, rows):
             for row in rows}
 
 
+def deleted_from_canvas(starting, current):
+    """Canvas categories I've deleted; a reset can bring each one back."""
+    kept = {category.id for category in current.categories}
+    return [category for category in starting.categories if category.id not in kept]
+
+
+def category_limit_reached(starting, current):
+    """Whether I'm at 15 categories, counting deleted Canvas ones that could come back."""
+    return len(current.categories) + len(deleted_from_canvas(starting, current)) >= MAX_CATEGORIES
+
+
 def made_up_count(rows):
     """How many made-up assignments I've added."""
     return sum(row.made_up for row in rows)
@@ -105,13 +116,13 @@ def _typed_changes(row, value, top):
     return {"score": typed}
 
 
-def _with_category(sandbox, data):
+def _with_category(starting, sandbox, data):
     """My sandbox with an empty category added, at the weight I typed when weights count.
 
     None past the limit, which the page never offers; Refused when what I typed isn't
     valid, keeping it in the boxes to fix.
     """
-    if len(sandbox.categories) >= MAX_CATEGORIES:
+    if category_limit_reached(starting, sandbox):
         return None
     form = CategoryForm(data, [category.name for category in sandbox.categories],
                         sandbox.weighted)
@@ -189,7 +200,7 @@ def adjusted(starting, current, action, data):
     if action == "reset-all":
         return starting
     if action == "new-category":
-        return _with_category(current, data)
+        return _with_category(starting, current, data)
     if action in MODES:
         # Weights stay with their categories, so switching back finds them as I left them
         switched = MODES[action] != current.weighted
