@@ -14,6 +14,7 @@ https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 
 import os
+from datetime import timedelta
 from pathlib import Path
 import environ
 
@@ -43,6 +44,8 @@ else:
 # Retrieve hostname from environment variable, default to localhost and
 ALLOWED_HOSTS = env.list('DJANGO_ALLOWED_HOSTS', default=['localhost', '127.0.0.1'])
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+HEROKU_TRUSTED_INGRESS = env.bool("HEROKU_TRUSTED_INGRESS", default=False)
+AXES_CLIENT_IP_CALLABLE = "accounts.login_client_ip.get_client_ip"
 
 # Origins (with scheme) allowed to submit POSTs, needed behind an HTTPS proxy.
 CSRF_TRUSTED_ORIGINS = env.list('DJANGO_CSRF_TRUSTED_ORIGINS', default=[])
@@ -51,6 +54,7 @@ CSRF_TRUSTED_ORIGINS = env.list('DJANGO_CSRF_TRUSTED_ORIGINS', default=[])
 # Application definition
 
 INSTALLED_APPS = [
+    'axes.apps.AppConfig',
     'django.contrib.admin',
     'django.contrib.auth',
     'django.contrib.contenttypes',
@@ -72,6 +76,7 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'axes.middleware.AxesMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
@@ -94,6 +99,17 @@ TEMPLATES = [
 ]
 
 WSGI_APPLICATION = 'canvas_plus.wsgi.application'
+
+AUTHENTICATION_BACKENDS = [
+    'accounts.login_rate_limit.LoginRateLimitBackend',
+    'django.contrib.auth.backends.ModelBackend',
+]
+AXES_HANDLER = 'accounts.login_rate_limit.LoginRateLimitHandler'
+AXES_LOCK_OUT_AT_FAILURE = False
+AXES_ENABLE_ACCESS_FAILURE_LOG = True
+AXES_COOLOFF_TIME = timedelta(minutes=15)
+AXES_RESET_COOL_OFF_ON_FAILURE_DURING_LOCKOUT = True
+AXES_RESET_ON_SUCCESS = False
 
 
 # Database

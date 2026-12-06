@@ -1,7 +1,6 @@
 """Views for account creation, sign in, and sign out."""
 from django.contrib.auth import login, logout
 from django.utils.http import url_has_allowed_host_and_scheme
-from django.contrib.auth.forms import AuthenticationForm
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_POST
@@ -16,6 +15,7 @@ from calendar_feed.services import issue_subscription
 from .forms import CanvasConnectionForm, RegistrationForm
 from .canvas_client import CanvasAPIError, CanvasAuthenticationError, canvas_base_url, list_courses
 from .models import CanvasConnection
+from .login_forms import StudentAuthenticationForm
 
 
 def register_view(request):
@@ -29,7 +29,7 @@ def register_view(request):
 
 def login_view(request):
     """Show the sign-in form, or start a session on valid credentials."""
-    form = AuthenticationForm(request, data=request.POST or None)
+    form = StudentAuthenticationForm(request, data=request.POST or None)
     next_url = request.POST.get("next") or request.GET.get("next")
 
     if request.method == "POST" and form.is_valid():
