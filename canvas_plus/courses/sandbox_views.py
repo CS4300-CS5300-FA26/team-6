@@ -27,12 +27,15 @@ RESULTS_TEMPLATE = "courses/includes/sandbox_results.html"
 ACTIONS = {"lock": {"locked": True}, "unlock": {"locked": False},
            "off": {"counts": False}, "on": {"counts": True}}
 MAX_MADE_UP = 25
-MAX_PROBLEM = "Max points must be a number more than 0 and up to 10,000."
+MAX_PROBLEM = ("Max points must be a number more than 0 and up to 10,000, "
+               "with at most 2 decimal places.")
 NAME_PROBLEM = "Give it a name of 1 to 80 characters."
-POINTS_PROBLEM = "Points must be a number more than 0 and up to 10,000."
-# Digits with an optional decimal point, like 25, 7.5, or .5. Python's float() also takes
-# 1_000, 1e3, and other scripts' digits, which nobody types as points.
-PLAIN_NUMBER = re.compile(r"[0-9]+(\.[0-9]*)?|\.[0-9]+")
+POINTS_PROBLEM = ("Points must be a number more than 0 and up to 10,000, "
+                  "with at most 2 decimal places.")
+# Digits with up to 2 decimal places, like 25, 7.5, or .25, so the rounded label always
+# shows what I typed. Python's float() also takes 1_000, 1e3, and other scripts' digits,
+# which nobody types as points.
+PLAIN_NUMBER = re.compile(r"[0-9]+(\.[0-9]{0,2})?|\.[0-9]{1,2}")
 
 
 def _has_control_characters(text):

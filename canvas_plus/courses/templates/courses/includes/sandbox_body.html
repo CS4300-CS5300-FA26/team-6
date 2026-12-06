@@ -1,4 +1,6 @@
 {% load scores %}
+{# Sliders and boxes draw numbers with exact, so they send back what the server keeps; #}
+{# labels use score, which rounds for reading. #}
 <div id="sandbox">
   <section class="sandbox-summary" aria-label="Sandbox grade">
     <p class="sandbox-label">Sandbox grade</p>
@@ -45,13 +47,13 @@
                   {% if item.row.editable %}{% include "courses/includes/sandbox_changed.html" %}{% endif %}
                 </div>
                 <div class="sandbox-score">
-                  <input type="range" min="0" max="{{ item.ceiling|score }}" step="any" value="{{ item.row.score|score }}"
+                  <input type="range" min="0" max="{{ item.ceiling|exact }}" step="any" value="{{ item.row.score|exact }}"
                          aria-label="Score for {{ item.row.name }}"
                          {% if item.ceiling > item.row.max_points %}list="ticks-{{ item.row.assignment_id }}"{% endif %}
                          {% if item.row.editable %}name="score-{{ item.row.assignment_id }}"{% else %}disabled{% endif %}>
                   {% if item.ceiling > item.row.max_points %}
                     {# Canvas gave me more than the max, so the max is marked on the slider #}
-                    <datalist id="ticks-{{ item.row.assignment_id }}"><option value="{{ item.row.max_points|score }}"></option></datalist>
+                    <datalist id="ticks-{{ item.row.assignment_id }}"><option value="{{ item.row.max_points|exact }}"></option></datalist>
                   {% endif %}
                   {% include "courses/includes/sandbox_value.html" %}
                 </div>
@@ -59,7 +61,7 @@
                   {# Leaving the box sends my current scores and the new max, then redraws the sandbox #}
                   <label class="sandbox-max">Max points
                     <input type="number" min="0" max="10000" step="any" name="max-{{ item.row.assignment_id }}"
-                           value="{{ item.row.max_points|score }}" aria-label="Max points for {{ item.row.name }}"
+                           value="{{ item.row.max_points|exact }}" aria-label="Max points for {{ item.row.name }}"
                            hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML"
                            hx-trigger="change" hx-vals='{"action": "max-{{ item.row.assignment_id }}"}'>
                   </label>
