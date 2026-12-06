@@ -532,3 +532,64 @@ class WeightsNoteTests(CategoryTestCase):
         self.canvas_grade.return_value = {**CANVAS_GRADE, "apply_assignment_group_weights": False}
 
         self.assertIsNone(self.note(self.client.get(self.url)))
+
+
+RESET_CONFIRM = "Reset everything back to what Canvas has? Your changes here will be lost."
+
+
+@pytest.mark.integration
+@patch("courses.views.list_courses", return_value=[CURRENT_COURSE])
+class GradingModeTests(CategoryTestCase):
+    """I can count total points or category weights, whichever my class uses."""
+
+    def has_weight_boxes(self, response):
+        """Whether any category's weight can be changed."""
+        page = BeautifulSoup(response.content, "html.parser")
+        return page.find("input", attrs={"name": "weight-1"}) is not None
+
+    def test_total_points_ignores_category_weights(self, _list_courses):
+        """All points together: (86 + 200 + 18) of (100 + 200 + 20) is 95%."""
+        response = self.click(self.client.get(self.url), "mode-points")
+
+        self.assertEqual(self.grade(response), "95%")
+        self.assertFalse(self.has_weight_boxes(response), "Weights can still be changed")
+        self.assertNotIn("Weight 60%", self.category(response, "Exams").get_text(" "))
+        self.assertContains(response, 'value="mode-weights"')
+        self.assertEqual(self.post({"action": "mode-banana"}).status_code, 400)
+
+    def test_switching_back_keeps_my_weights(self, _list_courses):
+        """Exams at 50 come back: (0.95333 * 50 + 0.90 * 40) / 90 = 92.96."""
+        response = self.click(self.client.get(self.url), "weight-1", {"weight-1": "50"})
+        response = self.click(response, "mode-points")
+
+        response = self.click(response, "mode-weights")
+
+        self.assertEqual(self.grade(response), "92.96%")
+        weight = BeautifulSoup(response.content, "html.parser").find(
+            "input", attrs={"name": "weight-1"})
+        self.assertIsNotNone(weight, "No weight box for Exams")
+        self.assertEqual(weight["value"], "50")
+
+    def test_a_total_points_course_can_use_its_canvas_weights(self, _list_courses):
+        """Canvas keeps each category's weight even when the course doesn't use them."""
+        self.canvas_grade.return_value = {**CANVAS_GRADE, "apply_assignment_group_weights": False}
+
+        response = self.click(self.client.get(self.url), "mode-weights")
+
+        self.assertTrue(self.has_weight_boxes(response), "Weights can't be changed")
+        self.assertEqual(self.grade(response), STARTING_GRADE)
+
+    def test_reset_sandbox_asks_first_and_restores_categories_and_mode(self, _list_courses):
+        """Reset sandbox wipes everything I tried, so the browser asks before it does."""
+        page = BeautifulSoup(self.client.get(self.url).content, "html.parser")
+        reset = page.find("button", attrs={"value": "reset-all"})
+        self.assertIsNotNone(reset, "No Reset sandbox button")
+        self.assertEqual(reset.get("hx-confirm"), RESET_CONFIRM)
+        response = self.add_category(self.client.get(self.url), "Labs", "20")
+        response = self.click(response, "mode-points")
+
+        response = self.click(response, "reset-all")
+
+        self.assertEqual(self.category_names(response), ["Exams", "Homework"])
+        self.assertTrue(self.has_weight_boxes(response), "Still counting total points")
+        self.assertEqual(self.grade(response), STARTING_GRADE)
