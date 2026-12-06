@@ -1,8 +1,12 @@
 """Request-level tests for shared login rate limiting."""
+from datetime import timedelta
+from unittest.mock import patch
+
 import pytest
 from django.contrib.auth import get_user_model
 from django.test import Client, TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 LOGIN_FAILURE_MESSAGE = (
     "Unable to sign in. Check your username and password, or try again later."
@@ -152,3 +156,65 @@ class LoginRateLimitTests(TestCase):
             client, response = post_login(login_path, "unknown-account", "wrong-password")
             self.assertNotIn("_auth_user_id", client.session)
             self.assertEqual(failure_signature(response), baselines[login_path]["unknown"])
+
+    def test_cooloff_blocks_without_extending_and_expires(self):
+        """A blocked attempt cannot extend the fixed cool-off deadline."""
+        current_time = [timezone.now()]
+        login_path = "/accounts/login/"
+
+        def post_login(username, password, address):
+            client = Client()
+            response = client.post(
+                login_path,
+                {"username": username, "password": password},
+                REMOTE_ADDR=address,
+            )
+            return client, response
+
+        def assert_blocked(client, response):
+            self.assertEqual(response.status_code, 200)
+            self.assertContains(response, LOGIN_FAILURE_MESSAGE)
+            self.assertNotIn("Retry-After", response.headers)
+            self.assertNotIn("_auth_user_id", client.session)
+
+        with patch(
+            "django.utils.timezone.now", side_effect=lambda: current_time[0]
+        ), patch("time.sleep") as sleep_mock:
+            for attempt in range(5):
+                _, response = post_login(
+                    self.user.username,
+                    "wrong-password",
+                    f"192.0.2.{attempt + 1}",
+                )
+                self.assertEqual(response.status_code, 200)
+
+            current_time[0] += timedelta(minutes=14, seconds=59)
+            for password in ("s3cure-Pass-99", "wrong-password"):
+                client, response = post_login(
+                    self.user.username, password, "192.0.2.6"
+                )
+                assert_blocked(client, response)
+
+            current_time[0] += timedelta(seconds=1)
+            client, response = post_login(
+                self.user.username, "s3cure-Pass-99", "192.0.2.7"
+            )
+            self.assertEqual(response.status_code, 302)
+            self.assertIn("_auth_user_id", client.session)
+            self.assertNotIn("Retry-After", response.headers)
+
+            for attempt in range(14):
+                client, response = post_login(
+                    f"unknown-after-cooloff-{attempt}",
+                    "wrong-password",
+                    "192.0.2.6",
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertContains(response, LOGIN_FAILURE_MESSAGE)
+
+            client, response = post_login(
+                self.user.username, "s3cure-Pass-99", "192.0.2.6"
+            )
+            self.assertEqual(response.status_code, 302)
+            self.assertIn("_auth_user_id", client.session)
+            sleep_mock.assert_not_called()
