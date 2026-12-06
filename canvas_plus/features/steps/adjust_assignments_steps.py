@@ -153,6 +153,18 @@ def step_score_drops(context):
     assert (final["value"], final["max"]) == ("150", "150")
 
 
+@when("I type an exact score for an assignment")
+def step_type_a_score(context):
+    post(context, {"typed-12": "150.5", "action": "type-12"})
+
+
+@then("its slider and the sandbox grade use that score")
+def step_typed_score_used(context):
+    assert slider(context, "Final")["value"] == "150.5"
+    # Exams (86 + 150.5) of 300 is 78.83%: 0.78833 * 60 + 0.95 * 40 = 85.3
+    assert grade(context) == "85.3%"
+
+
 @when("I add a made-up final worth 100 points")
 def step_add_made_up_final(context):
     context.response = add_made_up(context, 1, "Made-up final", "100")

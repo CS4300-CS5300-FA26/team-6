@@ -32,9 +32,14 @@ Feature: Adjust my assignments
       | one assignment    | a grade that ignores it  |
       | every assignment  | a dash                   |
 
-  Scenario: Change an assignment's max
-    When I lower an assignment's max below its score
-    Then its score drops to the new max
+  Scenario Outline: Type exact numbers
+    When I <action>
+    Then <result>
+
+    Examples:
+      | action                                     | result                                           |
+      | lower an assignment's max below its score  | its score drops to the new max                   |
+      | type an exact score for an assignment      | its slider and the sandbox grade use that score  |
 
   Scenario Outline: Made-up assignments
     When I <action>
