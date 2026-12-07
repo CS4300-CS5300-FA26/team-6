@@ -51,3 +51,10 @@ Feature: Student assignment attachments
     When I attach a study file to the assignment
     Then I see "Upload would exceed your 250 MB storage limit. Remove some files and try again."
     And no new file is attached
+
+  Scenario: Student upload rejected by the per-user file-count limit
+    Given I am viewing an assignment deadline
+    And I have reached my file-count limit
+    When I attach a study file to the assignment
+    Then I see "Upload would exceed your 100-file limit. Remove some files and try again."
+    And no new file is attached

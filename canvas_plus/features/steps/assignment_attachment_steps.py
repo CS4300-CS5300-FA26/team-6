@@ -15,7 +15,7 @@ from django.test import override_settings
 from django.urls import reverse
 
 from assignments.models import Assignment, Attachment, StudyFile
-from assignments.uploads import MAX_USER_STORAGE_BYTES
+from assignments.uploads import MAX_USER_FILE_COUNT, MAX_USER_STORAGE_BYTES
 
 
 @given("I am viewing an assignment deadline")
@@ -225,6 +225,20 @@ def step_reached_storage_limit(context):
         original_name="existing-full.bin",
         size=MAX_USER_STORAGE_BYTES,
     )
+    context.initial_study_file_count = StudyFile.objects.count()
+
+
+@given("I have reached my file-count limit")
+def step_reached_file_count_limit(context):
+    StudyFile.objects.bulk_create([
+        StudyFile(
+            user=context.user,
+            file=f"study_files/{context.user.pk}/existing-{index}.txt",
+            original_name=f"existing-{index}.txt",
+            size=1,
+        )
+        for index in range(MAX_USER_FILE_COUNT)
+    ])
     context.initial_study_file_count = StudyFile.objects.count()
 
 
