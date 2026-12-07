@@ -15,18 +15,20 @@ The effort-estimate form uses Django CSRF protection and exposes two explicit ac
 - `action=manual` validates and saves a positive student-entered estimate. It marks the estimate as `manual`.
 - `action=automatic` performs automatic estimation only when requested with “Estimate for me.”
 
-An unknown or bypass action field does not trigger inference or change estimate data.
+An unknown or missing action is rejected with HTTP 400 before inference or estimate data can change.
 
 ## Automatic estimation
 
-On an explicit automatic POST, the application resolves the assignment against the student's verified Canvas snapshot. A local assignment row is created or updated only as part of this state-changing action, and the estimator is called at most once.
+On an explicit automatic POST, the application resolves the assignment against the student's verified Canvas snapshot. Automatic estimation requires a nonblank title, a due date, and a nonblank description. If any of these are missing, the application leaves any existing estimate unchanged, does not reserve quota or create a local assignment row, and renders the manual-entry form.
 
-If estimation returns no result or a handled AI inference error occurs, the application preserves the manual fallback and leaves the student with the save-estimate form.
+For eligible assignments, quota is reserved before inference and any needed local assignment row is created only for that state-changing POST. A successful estimate is saved with source `automatic`, then the POST redirects to the assignment list. Following the redirect or refreshing performs a GET and does not repeat inference.
+
+If an eligible inference returns no result or a handled AI inference error occurs, the application preserves any existing estimate and renders the manual-entry form. The attempted inference still counts against quota. The student can then submit a manual estimate.
 
 ## Automatic-estimation quota
 
-Automatic estimation is limited to 20 calls per user in a rolling 60-minute window. The limit is backed by database rows in `EffortEstimateAICall`, with one row representing one automatic-estimation call.
+Automatic estimation is limited to 20 attempted inference calls per user in a rolling 60-minute window. The limit is backed by database rows in `EffortEstimateAICall`, with one row reserved for each eligible inference attempt, including attempts that end in a handled AI error or no result. Ineligible requests, quota-rejected requests, and requests blocked by quota-store failures do not call inference or reserve a row.
 
-Expired rows are removed before quota enforcement. The 21st call is rejected, makes no AI call, and makes no assignment or estimate change. Database quota persistence or enforcement failures fail closed.
+Expired rows are removed before quota enforcement. The 21st eligible attempt is rejected, makes no AI call, and makes no assignment or estimate change. Database quota persistence or enforcement failures fail closed and prevent inference.
 
 The page disables “Estimate for me” and displays a limit notice when the database-backed quota is reached. Manual estimate saving remains available.
