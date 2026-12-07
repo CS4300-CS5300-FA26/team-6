@@ -471,12 +471,13 @@ class DeleteCategoryTests(CategoryTestCase):
         self.assertEqual(self.grade(response), STARTING_GRADE)
 
     def test_an_empty_canvas_category_comes_back_only_with_reset(self, _list_courses):
-        """Deleting Canvas's empty Quizzes says how to get it back, and Reset sandbox does."""
+        """Deleting Canvas's empty Quizzes says how to get it back, and Reset to Canvas does."""
         self.canvas_groups.return_value = [*GROUPS, EMPTY_QUIZZES]
         page = self.client.get(self.url)
         self.assertEqual(self.delete_button(page, "Quizzes")["hx-confirm"],
                          "Delete Quizzes? Its made-up assignments go too. A Canvas category "
-                         "comes back when you reset the sandbox or one of its assignments.")
+                         "comes back with Reset to Canvas, or when you reset one of its "
+                         "assignments.")
 
         response = self.click(page, "delete_category-3")
         self.assertEqual(self.category_names(response), ["Exams", "Homework"])
@@ -673,10 +674,10 @@ class GradingModeTests(CategoryTestCase):
         self.assertEqual(self.grade(response), STARTING_GRADE)
 
     def test_reset_sandbox_asks_first_and_restores_categories_and_mode(self, _list_courses):
-        """Reset sandbox wipes everything I tried, so the browser asks before it does."""
+        """Reset to Canvas wipes everything I tried, so the browser asks before it does."""
         page = BeautifulSoup(self.client.get(self.url).content, "html.parser")
         reset = page.find("button", attrs={"value": "reset-all"})
-        self.assertIsNotNone(reset, "No Reset sandbox button")
+        self.assertIsNotNone(reset, "No Reset to Canvas button")
         self.assertEqual(reset.get("hx-confirm"), RESET_CONFIRM)
         response = self.add_category(self.client.get(self.url), "Labs", "20")
         response = self.click(response, "mode-points")

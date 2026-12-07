@@ -245,7 +245,7 @@ def step_asked_to_confirm_delete(context):
     assert context.delete is not None, "No Delete button for Exams"
     assert context.delete["hx-confirm"] == (
         "Delete Exams? Its made-up assignments go too. A Canvas category "
-        "comes back when you reset the sandbox or one of its assignments.")
+        "comes back with Reset to Canvas, or when you reset one of its assignments.")
 
 
 # Weights

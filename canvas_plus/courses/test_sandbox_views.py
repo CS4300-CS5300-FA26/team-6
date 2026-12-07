@@ -99,6 +99,19 @@ class GradeSandboxPageTests(SandboxTestCase):
         self.assertEqual(sandbox_grade.get_text(strip=True), "93.2%")
         self.assertEqual(canvas_grade.get_text(strip=True), "Current grade: 87.6%")
 
+    def test_the_page_is_called_the_grade_simulator(self, _list_courses):
+        """The page, its grade, and its reset button use the Grade Simulator's names."""
+        page = BeautifulSoup(self.open_sandbox().content, "html.parser")
+
+        self.assertEqual(page.title.get_text(strip=True), "Operating Systems I Grade Simulator")
+        self.assertEqual(page.h1.get_text(strip=True), "Operating Systems I · Grade Simulator")
+        summary = page.find(class_="sandbox-summary")
+        self.assertEqual(summary.get("aria-label"), "Simulated grade")
+        self.assertEqual(summary.find(class_="sandbox-label").get_text(strip=True),
+                         "Simulated grade")
+        reset = page.find("button", attrs={"value": "reset-all"})
+        self.assertEqual(reset.get_text(strip=True), "Reset to Canvas")
+
     def test_assignments_canvas_leaves_out_are_labeled(self, _list_courses):
         """Excused and not-counted assignments say why they start turned off."""
         page = BeautifulSoup(self.open_sandbox().content, "html.parser")
@@ -140,12 +153,12 @@ class GradeSandboxStateTests(SandboxTestCase):
         self.canvas_groups.assert_not_called()
 
     def test_student_only(self, _list_courses):
-        """Someone who isn't a student in the course is told the sandbox is for students."""
+        """Someone who isn't a student in the course is told the simulator is for students."""
         self.canvas_grade.return_value = {"enrollments": [{"type": "ta"}]}
 
         response = self.open_sandbox()
 
-        self.assertContains(response, "The grade sandbox is only for students")
+        self.assertContains(response, "The Grade Simulator is only for students")
         self.assertNotContains(response, 'type="range"')
 
     def test_hidden_course_total_is_respected(self, _list_courses):
@@ -155,6 +168,7 @@ class GradeSandboxStateTests(SandboxTestCase):
         response = self.open_sandbox()
 
         self.assertContains(response, "Your instructor isn&#x27;t showing a course total")
+        self.assertContains(response, "so the Grade Simulator isn't available.")
         self.assertNotContains(response, 'type="range"')
 
     def test_course_with_no_assignments_says_so(self, _list_courses):
