@@ -3,6 +3,7 @@
 import pytest
 
 from django.contrib.auth import get_user_model
+from django.contrib.messages import get_messages
 from django.urls import reverse
 from django.utils import timezone
 
@@ -804,3 +805,95 @@ def test_post_without_action_cannot_change_estimate_or_call_ai(
     assert assignment.effort_estimate_source == "manual"
     estimate_mock.assert_not_called()
     infer_mock.assert_not_called()
+
+@pytest.mark.django_db
+@patch("assignments.views.estimate_and_save_assignment_effort")
+@patch("assignments.views.reserve_ai_call")
+@patch("assignments.views.load_canvas_context")
+def test_quota_database_failure_prevents_inference(
+    load_canvas_context_mock, reserve_mock, estimate_mock, client,
+):
+    """Quota persistence failures fail closed before row creation or inference."""
+    from assignments.effort_estimation import EffortEstimationQuotaUnavailable
+
+    user = get_user_model().objects.create_user(username="quota-failure-owner")
+    client.force_login(user)
+    load_canvas_context_mock.return_value = {
+        "assignments": [{
+            "canvas_assignment_id": 7003,
+            "canvas_course_id": 42,
+            "title": "Quota Failure Assignment",
+            "course_name": "CS 4300",
+            "due_date": timezone.now(),
+            "submitted": False,
+            "priority": "Normal",
+            "description": "This assignment should not reach AI.",
+        }],
+        "canvas_connection_expired": False,
+        "canvas_connection_missing": False,
+        "assignments_unavailable": False,
+        "assignments_unavailable_message": "",
+    }
+    reserve_mock.side_effect = EffortEstimationQuotaUnavailable("database unavailable")
+
+    response = client.post(
+        reverse("edit_effort_estimate", args=[42, 7003]),
+        {"action": "automatic"},
+    )
+
+    assert response.status_code == 200
+    assert not Assignment.objects.filter(
+        user=user,
+        canvas_course_id=42,
+        canvas_assignment_id=7003,
+    ).exists()
+    estimate_mock.assert_not_called()
+    assert any("temporarily unavailable" in str(message).lower() for message in get_messages(response.wsgi_request))
+    assert b"Save Estimate" in response.content
+
+
+@pytest.mark.django_db
+@patch("assignments.views.estimate_and_save_assignment_effort")
+@patch("assignments.views.load_canvas_context")
+def test_handled_ai_inference_error_leaves_manual_fallback(
+    load_canvas_context_mock, estimate_mock, client,
+):
+    """Handled inference failures leave a local row and manual form available."""
+    from ai_inference.exceptions import AIProviderError
+
+    user = get_user_model().objects.create_user(username="ai-error-owner")
+    client.force_login(user)
+    load_canvas_context_mock.return_value = {
+        "assignments": [{
+            "canvas_assignment_id": 7004,
+            "canvas_course_id": 42,
+            "title": "AI Error Assignment",
+            "course_name": "CS 4300",
+            "due_date": timezone.now(),
+            "submitted": False,
+            "priority": "Normal",
+            "description": "Use manual fallback if AI fails.",
+        }],
+        "canvas_connection_expired": False,
+        "canvas_connection_missing": False,
+        "assignments_unavailable": False,
+        "assignments_unavailable_message": "",
+    }
+    estimate_mock.side_effect = AIProviderError("provider unavailable")
+
+    response = client.post(
+        reverse("edit_effort_estimate", args=[42, 7004]),
+        {"action": "automatic"},
+    )
+
+    assignment = Assignment.objects.get(
+        user=user,
+        canvas_course_id=42,
+        canvas_assignment_id=7004,
+    )
+    assert response.status_code == 200
+    assert assignment.estimated_effort_minutes is None
+    assert assignment.effort_estimate_source is None
+    estimate_mock.assert_called_once()
+    assert any("Automatic estimation is unavailable" in str(message) for message in get_messages(response.wsgi_request))
+    assert b"Save Estimate" in response.content
