@@ -88,12 +88,17 @@ def has_plan(user, title):
 # Behave passes one argument per field in the pattern.
 # pylint: disable-next=too-many-arguments,too-many-positional-arguments
 def step_clock(context, weekday, month, day, year, clock):
-    """Fix the moment. localdate() reads now(), so today follows from this one patch."""
+    """Fix the moment. localdate() reads now(), so today follows from this one patch.
+
+    context.today is set here too, so day names never depend on this step running
+    before "I am logged in as a student", which also sets it.
+    """
     fixed = datetime.strptime(f"{month} {day} {year} {clock}", "%B %d %Y %I:%M %p")
     assert f"{fixed:%A}" == weekday, f"{month} {day}, {year} is a {fixed:%A}, not a {weekday}"
     patcher = patch("django.utils.timezone.now", return_value=timezone.make_aware(fixed))
     patcher.start()
     context.add_cleanup(patcher.stop)
+    context.today = fixed.date()
 
 
 @given('"{title}" is due on {day} at {clock}')
