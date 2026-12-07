@@ -531,12 +531,6 @@ def edit_effort_estimate(request, course_id, assignment_id):
                         local_assignment.effort_estimate_source
                     )
                     form = EffortEstimateForm(instance=local_assignment)
-        else:
-            # Unknown actions cannot trigger AI or mutate estimate data.
-            form = EffortEstimateForm(
-                request.POST,
-                instance=local_assignment,
-            ) if local_assignment is not None else EffortEstimateForm(request.POST)
 
     else:
         # GET rendering is read-only. Existing estimates are displayed from

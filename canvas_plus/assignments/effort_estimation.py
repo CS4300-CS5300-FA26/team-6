@@ -57,11 +57,6 @@ def reserve_ai_call(user):
         ) from exc
 
 
-def try_reserve_ai_call(user):
-    """Compatibility-friendly quota reservation helper."""
-    return reserve_ai_call(user)
-
-
 def ai_call_quota_status(user):
     """Return (quota_reached, quota_status_unavailable) without raising database errors."""
     try:
@@ -73,9 +68,3 @@ def ai_call_quota_status(user):
         return reached, False
     except DatabaseError:
         return True, True
-
-
-def ai_call_quota_reached(user):
-    """Compatibility helper: return whether usage is at the limit."""
-    reached, _unavailable = ai_call_quota_status(user)
-    return reached
