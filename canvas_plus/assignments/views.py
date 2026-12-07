@@ -355,6 +355,46 @@ def edit_effort_estimate(request, course_id, assignment_id):
 
     quota_status_unavailable = False
 
+    if request.method in ("HEAD", "OPTIONS"):
+        local_assignment = Assignment.objects.filter(
+            user=request.user,
+            canvas_course_id=course_id,
+            canvas_assignment_id=assignment_id,
+        ).first()
+        if local_assignment is not None:
+            canvas_assignment = {
+                "title": local_assignment.title,
+                "course_name": local_assignment.course,
+                "due_date": local_assignment.due_date,
+                "description": local_assignment.description,
+                "canvas_course_id": local_assignment.canvas_course_id,
+                "canvas_assignment_id": local_assignment.canvas_assignment_id,
+                "estimated_effort_minutes": local_assignment.estimated_effort_minutes,
+                "effort_estimate_source": local_assignment.effort_estimate_source,
+            }
+            form = EffortEstimateForm(instance=local_assignment)
+        else:
+            canvas_assignment = {
+                "title": "",
+                "course_name": "",
+                "due_date": None,
+                "canvas_course_id": course_id,
+                "canvas_assignment_id": assignment_id,
+                "estimated_effort_minutes": None,
+                "effort_estimate_source": None,
+            }
+            form = EffortEstimateForm()
+        return render(
+            request,
+            "assignments/edit_effort_estimate.html",
+            {
+                "form": form,
+                "assignment": canvas_assignment,
+                "quota_reached": True,
+                "ai_call_limit": AI_CALL_LIMIT,
+            },
+        )
+
     if request.method == "POST":
         action = request.POST.get("action")
         if action not in ("manual", "automatic"):
