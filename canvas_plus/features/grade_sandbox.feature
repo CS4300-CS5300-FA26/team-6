@@ -50,5 +50,5 @@ Feature: Try what-if scores
     Examples:
       | situation                             | message                                        |
       | the course isn't in my current list   | Course not found                               |
-      | I'm not a student in the course       | The grade sandbox is only for students         |
+      | I'm not a student in the course       | The Grade Simulator is only for students       |
       | Canvas can't send my assignments      | Unable to load your grades. Please try again.  |

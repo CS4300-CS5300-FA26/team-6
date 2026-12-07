@@ -84,7 +84,7 @@ NO_SUBMISSION = {key: value for key, value in canvas_assignment().items() if key
 def test_graded_assignment_starts_locked_at_my_real_score():
     """Given Canvas has my score, when the sandbox opens, then the row is graded at that score."""
     assert starting_rows(canvas_assignment()) == [
-        SandboxRow("1", 86, 100, assignment_id=11, name="Midterm", graded=True)]
+        SandboxRow("1", 86, 100, assignment_id=11, name="Midterm", graded=True, locked=True)]
 
 
 @pytest.mark.unit
@@ -117,7 +117,8 @@ def test_zero_point_assignment_with_a_score_is_extra_credit():
     """Given a 0-point assignment I scored on, when the sandbox opens, then it's extra credit."""
     bonus = canvas_assignment(points_possible=0, submission={"score": 2, "excused": False})
     assert starting_rows(bonus) == [
-        SandboxRow("1", 2, 2, extra_credit=True, assignment_id=11, name="Midterm", graded=True)]
+        SandboxRow("1", 2, 2, extra_credit=True, assignment_id=11, name="Midterm", graded=True,
+                   locked=True)]
 
 
 @pytest.mark.unit

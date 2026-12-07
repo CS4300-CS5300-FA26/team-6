@@ -51,8 +51,12 @@ for `CALENDAR_FEED_RETENTION_DAYS` in Django settings and deploy the change.
 ## Refresh and caching
 
 Canvas Plus generates the feed from current local data on each request and marks
-its HTTP response as non-cacheable. Calendar applications control when they
-request updates and how long they keep downloaded data. Their refresh intervals
-and cache-removal behavior vary; Canvas Plus cannot force a refresh or guarantee
-that rotating a URL immediately removes previously downloaded events from a
-client.
+its HTTP response as non-cacheable. Because the feed is rebuilt on every
+request, the next fetch reflects added, edited, and removed deadlines and
+study sessions. Event identifiers are stable across fetches, so calendar
+clients update existing events in place instead of duplicating them. Clearing
+an assignment's due date removes its deadline event from the feed. Calendar
+applications control when they request updates and how long they keep
+downloaded data. Their refresh intervals and cache-removal behavior vary;
+Canvas Plus cannot force a refresh or guarantee that rotating a URL
+immediately removes previously downloaded events from a client.

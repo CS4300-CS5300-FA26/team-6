@@ -1,5 +1,5 @@
 """The grade sandbox's math: a course grade from assignments a student can try scores on."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import ROUND_HALF_UP, Decimal
 
 
@@ -7,8 +7,9 @@ from decimal import ROUND_HALF_UP, Decimal
 class SandboxRow:  # pylint: disable=too-many-instance-attributes
     """One assignment in the sandbox: its category, score, and max points.
 
-    A graded row starts locked at my real Canvas score; status says why a row starts
-    turned off ("Excused", or not counted toward my grade).
+    A graded row starts locked at my real Canvas score, and any row can be locked or
+    unlocked; status says why a row starts turned off ("Excused", or not counted).
+    A made-up row is one I added, with an id like "made-up-1" instead of Canvas's.
     """
 
     category: str
@@ -16,15 +17,17 @@ class SandboxRow:  # pylint: disable=too-many-instance-attributes
     max_points: float
     counts: bool = True
     extra_credit: bool = False
-    assignment_id: int | None = None
+    assignment_id: int | str | None = None
     name: str = ""
     graded: bool = False
     status: str = ""
+    locked: bool = False
+    made_up: bool = False
 
     @property
     def editable(self):
-        """Whether I can try a score here: not graded yet, and counted toward my grade."""
-        return not self.graded and self.counts
+        """Whether I can try a score here: unlocked, and counted toward my grade."""
+        return not self.locked and self.counts
 
 
 @dataclass(frozen=True)
@@ -36,6 +39,25 @@ class SandboxCategory:
     weight: float
     drop_lowest: int = 0
     drop_highest: int = 0
+    made_up: bool = False
+    counts: bool = True
+
+
+@dataclass(frozen=True)
+class Sandbox:
+    """Everything I can change in a sandbox: categories, assignments, and how they count."""
+
+    categories: list
+    rows: list
+    weighted: bool
+
+    def counted_rows(self):
+        """My assignments as the grade sees them: a turned-off category's count for nothing.
+
+        Each assignment keeps its own on or off, so turning the category back on keeps it.
+        """
+        off = {category.id for category in self.categories if not category.counts}
+        return [replace(row, counts=False) if row.category in off else row for row in self.rows]
 
 
 NOT_COUNTED = "Doesn't count toward your grade"
@@ -59,9 +81,11 @@ def _starting_row(category, assignment):
     if not points:  # Canvas counts a score on a 0-point assignment as extra credit
         if score is None:
             return None
-        return SandboxRow(score=score, max_points=score, extra_credit=True, graded=True, **shown)
-    return SandboxRow(score=points if score is None else score, max_points=points,
-                      graded=score is not None, **shown)
+        return SandboxRow(score=score, max_points=score, extra_credit=True, graded=True,
+                          locked=True, **shown)
+    graded = score is not None
+    return SandboxRow(score=score if graded else points, max_points=points, graded=graded,
+                      locked=graded, **shown)
 
 
 def starting_sandbox(groups):
@@ -101,6 +125,15 @@ def category_totals(rows):
             earned, possible = totals.get(row.category, (0, 0))
             totals[row.category] = (earned + row.score, possible + _possible(row))
     return totals
+
+
+def weight_used(weights, rows):
+    """The weights the grade uses, added exactly: categories with points possible among
+    assignments that count. None when no category has any."""
+    graded = [category for category, (_, possible) in category_totals(rows).items() if possible]
+    if not graded:
+        return None
+    return sum((Decimal(str(weights[category])) for category in graded), Decimal(0))
 
 
 def sandbox_grade(weights, rows, weighted=True):

@@ -41,10 +41,8 @@ GROUPS = [
 ]
 
 
-@pytest.mark.integration
-@patch("courses.views.list_courses", return_value=[CURRENT_COURSE])
-class GradeSandboxPageTests(ConnectedStudentTestCase):
-    """The grade sandbox starts from my real Canvas grades."""
+class SandboxTestCase(ConnectedStudentTestCase):
+    """A signed-in student's grade sandbox for course 1, with Canvas's answers faked."""
 
     def setUp(self):
         super().setUp()
@@ -55,10 +53,17 @@ class GradeSandboxPageTests(ConnectedStudentTestCase):
         groups = patch("courses.sandbox_views.list_assignment_groups", return_value=GROUPS)
         self.canvas_groups = groups.start()
         self.addCleanup(groups.stop)
+        self.url = reverse("grade_sandbox", args=[1])
 
     def open_sandbox(self, course_id=1):
         """Open one course's grade sandbox as the signed-in student."""
         return self.client.get(reverse("grade_sandbox", args=[course_id]))
+
+
+@pytest.mark.integration
+@patch("courses.views.list_courses", return_value=[CURRENT_COURSE])
+class GradeSandboxPageTests(SandboxTestCase):
+    """The grade sandbox starts from my real Canvas grades."""
 
     def slider(self, page, name):
         """The score slider for one assignment on the sandbox page."""
@@ -94,6 +99,19 @@ class GradeSandboxPageTests(ConnectedStudentTestCase):
         self.assertEqual(sandbox_grade.get_text(strip=True), "93.2%")
         self.assertEqual(canvas_grade.get_text(strip=True), "Current grade: 87.6%")
 
+    def test_the_page_is_called_the_grade_simulator(self, _list_courses):
+        """The page, its grade, and its reset button use the Grade Simulator's names."""
+        page = BeautifulSoup(self.open_sandbox().content, "html.parser")
+
+        self.assertEqual(page.title.get_text(strip=True), "Operating Systems I Grade Simulator")
+        self.assertEqual(page.h1.get_text(strip=True), "Operating Systems I · Grade Simulator")
+        summary = page.find(class_="sandbox-summary")
+        self.assertEqual(summary.get("aria-label"), "Simulated grade")
+        self.assertEqual(summary.find(class_="sandbox-label").get_text(strip=True),
+                         "Simulated grade")
+        reset = page.find("button", attrs={"value": "reset-all"})
+        self.assertEqual(reset.get_text(strip=True), "Reset to Canvas")
+
     def test_assignments_canvas_leaves_out_are_labeled(self, _list_courses):
         """Excused and not-counted assignments say why they start turned off."""
         page = BeautifulSoup(self.open_sandbox().content, "html.parser")
@@ -123,22 +141,8 @@ class GradeSandboxPageTests(ConnectedStudentTestCase):
 
 @pytest.mark.integration
 @patch("courses.views.list_courses", return_value=[CURRENT_COURSE])
-class GradeSandboxStateTests(ConnectedStudentTestCase):
+class GradeSandboxStateTests(SandboxTestCase):
     """The grade sandbox explains when it can't open, instead of showing an empty page."""
-
-    def setUp(self):
-        super().setUp()
-        cache.clear()
-        grade = patch("courses.sandbox_views.get_course_grade", return_value=CANVAS_GRADE)
-        self.canvas_grade = grade.start()
-        self.addCleanup(grade.stop)
-        groups = patch("courses.sandbox_views.list_assignment_groups", return_value=GROUPS)
-        self.canvas_groups = groups.start()
-        self.addCleanup(groups.stop)
-
-    def open_sandbox(self, course_id=1):
-        """Open one course's grade sandbox as the signed-in student."""
-        return self.client.get(reverse("grade_sandbox", args=[course_id]))
 
     def test_course_not_in_my_list_is_not_found(self, _list_courses):
         """Only my own current courses open, and Canvas is never asked about others."""
@@ -149,12 +153,12 @@ class GradeSandboxStateTests(ConnectedStudentTestCase):
         self.canvas_groups.assert_not_called()
 
     def test_student_only(self, _list_courses):
-        """Someone who isn't a student in the course is told the sandbox is for students."""
+        """Someone who isn't a student in the course is told the simulator is for students."""
         self.canvas_grade.return_value = {"enrollments": [{"type": "ta"}]}
 
         response = self.open_sandbox()
 
-        self.assertContains(response, "The grade sandbox is only for students")
+        self.assertContains(response, "The Grade Simulator is only for students")
         self.assertNotContains(response, 'type="range"')
 
     def test_hidden_course_total_is_respected(self, _list_courses):
@@ -164,6 +168,7 @@ class GradeSandboxStateTests(ConnectedStudentTestCase):
         response = self.open_sandbox()
 
         self.assertContains(response, "Your instructor isn&#x27;t showing a course total")
+        self.assertContains(response, "so the Grade Simulator isn't available.")
         self.assertNotContains(response, 'type="range"')
 
     def test_course_with_no_assignments_says_so(self, _list_courses):
@@ -224,19 +229,8 @@ def big_course(count):
 
 @pytest.mark.integration
 @patch("courses.views.list_courses", return_value=[CURRENT_COURSE])
-class GradeSandboxRecalculationTests(ConnectedStudentTestCase):
+class GradeSandboxRecalculationTests(SandboxTestCase):
     """Moving a slider recalculates my grade without asking Canvas again."""
-
-    def setUp(self):
-        super().setUp()
-        cache.clear()
-        grade = patch("courses.sandbox_views.get_course_grade", return_value=CANVAS_GRADE)
-        self.canvas_grade = grade.start()
-        self.addCleanup(grade.stop)
-        groups = patch("courses.sandbox_views.list_assignment_groups", return_value=GROUPS)
-        self.canvas_groups = groups.start()
-        self.addCleanup(groups.stop)
-        self.url = reverse("grade_sandbox", args=[1])
 
     def try_scores(self, scores, client=None):
         """Send tried scores the way htmx does when a slider moves."""
@@ -338,7 +332,8 @@ class GradeSandboxRecalculationTests(ConnectedStudentTestCase):
         self.assertEqual(form.get("hx-post"), self.url)
         self.assertIn("input", form.get("hx-trigger", ""))
         self.assertEqual(form.get("hx-target"), "#sandbox-grade")
-        self.assertEqual(form.get("hx-sync"), "this:replace")
+        # Queued, not replaced: a cancelled click the server already applied wouldn't redraw
+        self.assertEqual(form.get("hx-sync"), "this:queue all")
         self.assertIsNotNone(form.find("input", attrs={"name": "csrfmiddlewaretoken"}))
         final = form.find("input", attrs={"aria-label": "Score for Final"})
         midterm = form.find("input", attrs={"aria-label": "Score for Midterm"})

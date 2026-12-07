@@ -2,7 +2,6 @@
 from dataclasses import asdict, replace
 from functools import wraps
 
-from django import forms
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.views import redirect_to_login
 from django.http import HttpResponse, HttpResponseBadRequest
@@ -12,31 +11,17 @@ from django.views.decorators.debug import sensitive_variables
 
 from accounts.canvas_client import get_course_grade, list_assignment_groups
 from .grades import current_grade
-from .sandbox import (SandboxCategory, SandboxRow, category_totals, sandbox_grade,
-                      starting_sandbox)
+from .sandbox import (Sandbox, SandboxCategory, SandboxRow, category_totals, sandbox_grade,
+                      starting_sandbox, weight_used)
+from .sandbox_actions import (MAX_MADE_UP, Refused, adjusted, category_limit_reached, ceilings,
+                              deleted_from_canvas, made_up_count)
+from .sandbox_forms import TriedScoresForm
 from .templatetags.scores import score
 from .views import _current_courses, _load_from_canvas
 
 TEMPLATE = "courses/grade_sandbox.html"
+BODY_TEMPLATE = "courses/includes/sandbox_body.html"
 RESULTS_TEMPLATE = "courses/includes/sandbox_results.html"
-
-
-class TriedScoresForm(forms.Form):
-    """The scores I'm trying on editable assignments; locked or excluded rows have no field."""
-
-    def __init__(self, data, rows):
-        super().__init__(data)
-        for row in rows:
-            if row.editable:
-                self.fields[f"score-{row.assignment_id}"] = forms.FloatField(
-                    required=False, min_value=0, max_value=row.max_points)
-
-    def tried(self, row):
-        """The score to use for a row: the one I'm trying, or where it started."""
-        if not row.editable:
-            return row.score
-        value = self.cleaned_data.get(f"score-{row.assignment_id}")
-        return row.score if value is None else value
 
 
 def _login_required(view):
@@ -55,60 +40,150 @@ def _session_key(course_id):
     return f"grade-sandbox:{course_id}"
 
 
-def _save_sandbox(request, course_id, categories, rows, weighted):
+# The saved sandbox's shape; one saved by an older version starts over from Canvas
+SAVED_VERSION = 2
+
+
+def _kept(sandbox):
+    return {"weighted": sandbox.weighted,
+            "categories": [asdict(category) for category in sandbox.categories],
+            "rows": [asdict(row) for row in sandbox.rows]}
+
+
+def _restored(kept):
+    return Sandbox([SandboxCategory(**category) for category in kept["categories"]],
+                   [SandboxRow(**row) for row in kept["rows"]], kept["weighted"])
+
+
+def _save_sandbox(request, course_id, sandbox):
     """Keep the starting sandbox so sliders only need to send the scores I try."""
     request.session[_session_key(course_id)] = {
-        "weighted": weighted,
-        "categories": [asdict(category) for category in categories],
-        "rows": [asdict(row) for row in rows],
-    }
+        "version": SAVED_VERSION, "starting": _kept(sandbox), "current": _kept(sandbox)}
+
+
+def _save_current(request, course_id, sandbox):
+    """Keep my current sandbox, so a click can redraw it with what I've tried."""
+    saved = request.session[_session_key(course_id)]
+    saved["current"] = _kept(sandbox)
+    request.session[_session_key(course_id)] = saved
 
 
 def _saved_sandbox(request, course_id):
-    """The starting sandbox saved when the page opened, or None if there isn't one."""
+    """The starting and current sandbox saved for this course, or None if there isn't one."""
     saved = request.session.get(_session_key(course_id))
-    if saved is None:
+    # An older sandbox is missing what this version changes: before #164 it had no locks,
+    # so reading it would unlock graded scores, and before #165 its current copy had no
+    # categories. It starts over from Canvas instead.
+    if saved is None or saved.get("version") != SAVED_VERSION:
         return None
-    return ([SandboxCategory(**category) for category in saved["categories"]],
-            [SandboxRow(**row) for row in saved["rows"]], saved["weighted"])
+    return _restored(saved["starting"]), _restored(saved["current"])
 
 
-def _total_text(total):
+def _slider_step(ceiling, tried):
+    """A point at a time when the slider's top and score are whole, so 6 of 10 is easy.
+
+    Otherwise any step: a browser snaps a slider to its step, which would quietly change
+    a score like 10.6667 or 9.99.
+    """
+    return 1 if float(ceiling).is_integer() and float(tried).is_integer() else "any"
+
+
+def _total_text(category, total, rows):
     """A category's points earned of points possible, as shown in its header."""
+    if not category.counts:
+        return "Turned off: not counted"
+    if not rows:
+        return "Empty: not counted"
     if total is None or not total[1]:
         return "Nothing counted"
     return f"{score(total[0])} / {score(total[1])}"
 
 
-def _results(categories, starting_rows, rows, weighted):
+def _weights_note(sandbox, rows):
+    """What the grade does with weights that don't add to 100, or None when they do."""
+    used = weight_used({category.id: category.weight for category in sandbox.categories}, rows)
+    if not sandbox.weighted or used is None or used == 100:
+        return None
+    if not used:
+        return ("Weights add to 0%, so nothing counts toward your grade. "
+                "Give a category some weight.")
+    if used < 100:
+        return f"Weights add to {score(used)}%. Canvas scales them up to 100%."
+    return (f"Weights add to {score(used)}%. The extra {score(used - 100)}% counts as extra "
+            "credit, as in Canvas. If your syllabus adds to 100%, lower another category.")
+
+
+def _results(starting, current):
     """The grade, category totals, and rows to show, marking rows I've changed."""
-    grade = sandbox_grade({category.id: category.weight for category in categories},
-                          rows, weighted=weighted)
+    rows = current.counted_rows()
+    grade = sandbox_grade({category.id: category.weight for category in current.categories},
+                          rows, weighted=current.weighted)
     totals = category_totals(rows)
-    shown = [{"row": row, "changed": row.score != start.score}
-             for row, start in zip(rows, starting_rows)]
+    tops = ceilings(starting.rows, rows)
+    started = {row.assignment_id: row for row in starting.rows}
+    shown = [{"row": row, "ceiling": tops[row.assignment_id],
+              "step": _slider_step(tops[row.assignment_id], row.score),
+              "changed": not row.made_up and row.score != started[row.assignment_id].score,
+              "moved": not row.made_up and row.category != started[row.assignment_id].category}
+             for row in rows]
+    # Resetting an assignment brings back its Canvas category, so only these can come back that way
+    canvas_homes = {row.category for row in starting.rows}
+    categories = []
+    for category in current.categories:
+        in_category = [item for item in shown if item["row"].category == category.id]
+        categories.append({"category": category, "rows": in_category,
+                           "total": _total_text(category, totals.get(category.id), in_category),
+                           "has_canvas_assignments": category.id in canvas_homes})
     return {
         "sandbox_grade": "—" if grade is None else f"{score(grade)}%",
-        "weighted": weighted,
-        "categories": [
-            {"category": category, "total": _total_text(totals.get(category.id)),
-             "rows": [item for item in shown if item["row"].category == category.id]}
-            for category in categories
-        ],
+        "weighted": current.weighted,
+        "weights_note": _weights_note(current, rows),
+        "limit_reached": made_up_count(rows) >= MAX_MADE_UP,
+        "category_limit_reached": category_limit_reached(starting, current),
+        "deleted_from_canvas": bool(deleted_from_canvas(starting, current)),
+        # About Canvas, so made-up assignments don't change it
+        "no_assignments": not starting.rows,
+        "categories": categories,
     }
 
 
 def _recalculate(request, course_id):
-    """Recalculate with the scores I'm trying; Canvas isn't asked again."""
+    """Recalculate with the scores I'm trying, after any click; Canvas isn't asked again.
+
+    A slider only updates the grade and labels; a click saves and redraws the whole sandbox.
+    """
     saved = _saved_sandbox(request, course_id)
     if saved is None:
         return HttpResponse(headers={"HX-Redirect": reverse("grade_sandbox", args=[course_id])})
-    categories, rows, weighted = saved
-    form = TriedScoresForm(request.POST, rows)
+    starting, current = saved
+    # Only assignments I can move take a score, so a turned-off category's sliders are ignored
+    counted = current.counted_rows()
+    form = TriedScoresForm(request.POST, counted, ceilings(starting.rows, counted))
     if not form.is_valid():
         return HttpResponseBadRequest("Each score must be a number from 0 to its max points.")
-    tried = [replace(row, score=form.tried(row)) for row in rows]
-    return render(request, RESULTS_TEMPLATE, _results(categories, rows, tried, weighted))
+    current = replace(current, rows=[replace(row, score=form.tried(seen))
+                                     for row, seen in zip(current.rows, counted)])
+    action = request.POST.get("action")
+    if action is None:
+        # A slider keeps nothing: a click sends every slider's value anyway, and a slow
+        # slider request saved after a click would undo it.
+        return render(request, RESULTS_TEMPLATE, {
+            **_results(starting, current), "course": {"id": course_id}})
+    shown = {}
+    try:
+        current = adjusted(starting, current, action, request.POST)
+    except Refused as refused:
+        # Redrawn with the reason, like a Django form shown again; htmx skips a 400's body
+        shown = refused.shown
+        current = refused.sandbox or current
+    if current is None:
+        return HttpResponseBadRequest("That change isn't possible in this sandbox.")
+    _save_current(request, course_id, current)
+    # A weight's arrows send each step, so the boxes I'm editing stay open for the next one
+    verb, _, target = action.partition("-")
+    edited = target if verb in {"rename", "weight"} else None
+    return render(request, BODY_TEMPLATE, {**_results(starting, current), **shown,
+                                           "edited": edited, "course": {"id": course_id}})
 
 
 @_login_required
@@ -144,9 +219,8 @@ def grade_sandbox(request, course_id):
         elif canvas_course.get("hide_final_grades"):
             context["hidden_total"] = canvas_grade
         else:
-            categories, rows = starting_sandbox(groups)
-            weighted = canvas_course.get("apply_assignment_group_weights", False)
-            _save_sandbox(request, course_id, categories, rows, weighted)
-            context.update(_results(categories, rows, rows, weighted),
-                           canvas_grade=canvas_grade, no_assignments=not rows)
+            sandbox = Sandbox(*starting_sandbox(groups),
+                              canvas_course.get("apply_assignment_group_weights", False))
+            _save_sandbox(request, course_id, sandbox)
+            context.update(_results(sandbox, sandbox), canvas_grade=canvas_grade)
     return render(request, TEMPLATE, context)

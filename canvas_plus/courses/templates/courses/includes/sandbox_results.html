@@ -6,6 +6,7 @@
   {% for item in group.rows %}
     {% if item.row.editable %}
       {% include "courses/includes/sandbox_value.html" with oob=True %}
+      {% include "courses/includes/sandbox_typed.html" with oob=True %}
       {% include "courses/includes/sandbox_changed.html" with oob=True %}
     {% endif %}
   {% endfor %}
