@@ -212,6 +212,15 @@ class AttachmentActionTests(MediaRootTestCase):
         callbacks[0]()
         self.assertFalse(stored_path.exists())
 
+    def test_removing_an_attachment_another_request_already_removed_does_not_fail(self):
+        """Given a duplicate Remove already deleted the file, the second removal is a no-op."""
+        stale = Attachment.objects.get(pk=self.attachment.pk)
+        with self.captureOnCommitCallbacks(execute=True):
+            remove_attachment_record(self.attachment)
+        remove_attachment_record(stale)
+        self.assertFalse(Attachment.objects.filter(pk=stale.pk).exists())
+        self.assertFalse(StudyFile.objects.filter(pk=self.study_file.pk).exists())
+
     def test_remove_last_link_logs_storage_delete_failure_without_failing(self):
         """A storage deletion error after commit is logged and does not break removal."""
         storage = self.study_file.file.storage

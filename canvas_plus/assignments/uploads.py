@@ -99,7 +99,12 @@ def remove_attachment(attachment):
     # Django supplies model managers dynamically.
     # pylint: disable=no-member
     with transaction.atomic():
-        study_file = StudyFile.objects.select_for_update().get(pk=attachment.study_file_id)
+        study_file = StudyFile.objects.select_for_update().filter(
+            pk=attachment.study_file_id,
+        ).first()
+        if study_file is None:
+            # A simultaneous Remove of the same attachment already deleted the file.
+            return
         attachment.delete()
         if not Attachment.objects.filter(study_file_id=study_file.pk).exists():
             study_file.delete()
