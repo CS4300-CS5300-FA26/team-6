@@ -33,7 +33,12 @@ from .sync import sync_canvas_assignments_if_needed
 from .uploads import save_attachments, validate_batch
 from .week import this_week_context
 from .forms import EffortEstimateForm 
-from .effort_estimation import AI_CALL_LIMIT, ai_call_quota_reached
+from .effort_estimation import (
+    AI_CALL_LIMIT,
+    EffortEstimationQuotaUnavailable,
+    ai_call_quota_reached,
+    reserve_ai_call,
+)
 from study_plan.effort_estimation import estimate_and_save_assignment_effort
 from study_plan.exceptions import StudyPlanError
 from study_plan.generate import generate_plan
@@ -437,45 +442,60 @@ def edit_effort_estimate(request, course_id, assignment_id):
                 return redirect("assignment_list")
 
         elif action == "automatic":
-            if local_assignment is None:
-                local_assignment = Assignment(
-                    user=request.user,
-                    canvas_course_id=course_id,
-                    canvas_assignment_id=assignment_id,
-                    title=canvas_assignment["title"],
-                    course=canvas_assignment["course_name"],
-                    due_date=canvas_assignment["due_date"],
-                    description=canvas_assignment.get("description"),
-                )
-
-            local_assignment.save()
-
             try:
-                estimate = estimate_and_save_assignment_effort(
-                    assignment=local_assignment,
-                    assignment_information=canvas_assignment.get("description"),
-                )
-                if estimate is None:
-                    messages.info(
-                        request,
-                        "Automatic estimation was unavailable. Please enter an estimate manually.",
-                    )
-            except AIInferenceError:
+                quota_reserved = reserve_ai_call(request.user)
+            except EffortEstimationQuotaUnavailable:
                 messages.error(
                     request,
-                    "Automatic estimation is unavailable. Please enter an estimate manually.",
+                    "Automatic estimation is temporarily unavailable because usage could not be verified.",
                 )
+                form = EffortEstimateForm(instance=local_assignment)
+                quota_reached = ai_call_quota_reached(request.user)
+            else:
+                if not quota_reserved:
+                    messages.error(
+                        request,
+                        "Automatic estimation limit reached. Please try again later or enter an estimate manually.",
+                    )
+                    form = EffortEstimateForm(instance=local_assignment)
+                    quota_reached = True
+                else:
+                    if local_assignment is None:
+                        local_assignment = Assignment(
+                            user=request.user,
+                            canvas_course_id=course_id,
+                            canvas_assignment_id=assignment_id,
+                            title=canvas_assignment["title"],
+                            course=canvas_assignment["course_name"],
+                            due_date=canvas_assignment["due_date"],
+                            description=canvas_assignment.get("description"),
+                        )
+                        local_assignment.save()
 
-            # Preserve the display snapshot and allow manual fallback even if
-            # estimation produced no estimate or raised an inference error.
-            canvas_assignment["estimated_effort_minutes"] = (
-                local_assignment.estimated_effort_minutes
-            )
-            canvas_assignment["effort_estimate_source"] = (
-                local_assignment.effort_estimate_source
-            )
-            form = EffortEstimateForm(instance=local_assignment)
+                    try:
+                        estimate = estimate_and_save_assignment_effort(
+                            assignment=local_assignment,
+                            assignment_information=canvas_assignment.get("description"),
+                        )
+                        if estimate is None:
+                            messages.info(
+                                request,
+                                "Automatic estimation was unavailable. Please enter an estimate manually.",
+                            )
+                    except AIInferenceError:
+                        messages.error(
+                            request,
+                            "Automatic estimation is unavailable. Please enter an estimate manually.",
+                        )
 
+                    canvas_assignment["estimated_effort_minutes"] = (
+                        local_assignment.estimated_effort_minutes
+                    )
+                    canvas_assignment["effort_estimate_source"] = (
+                        local_assignment.effort_estimate_source
+                    )
+                    form = EffortEstimateForm(instance=local_assignment)
+                    quota_reached = ai_call_quota_reached(request.user)
         else:
             # Unknown actions cannot trigger AI or mutate estimate data.
             form = EffortEstimateForm(

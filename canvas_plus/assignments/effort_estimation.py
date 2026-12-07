@@ -2,6 +2,7 @@
 
 from datetime import timedelta
 
+from django.contrib.auth import get_user_model
 from django.db import DatabaseError, transaction
 from django.utils import timezone
 
@@ -37,7 +38,7 @@ def reserve_ai_call(user):
             ).delete()
 
             # Serialize quota changes by locking the user row.
-            user_model = type(user)
+            user_model = get_user_model()
             user_model.objects.select_for_update().get(pk=user.pk)
 
             active_calls = EffortEstimateAICall.objects.filter(
