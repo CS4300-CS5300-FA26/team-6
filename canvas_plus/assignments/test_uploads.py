@@ -44,7 +44,9 @@ def test_batch_rejects_excess_total_or_empty_input(sizes, message):
     """Given an oversized or empty batch, report the contract's exact message."""
     uploads = import_module("assignments.uploads")
     with pytest.raises(ValidationError) as caught:
-        uploads.validate_batch(SimpleNamespace(pk=1), [SimpleNamespace(size=size) for size in sizes])
+        uploads.validate_batch(
+            SimpleNamespace(pk=1), [SimpleNamespace(size=size) for size in sizes]
+        )
     assert caught.value.messages == [message]
 
 

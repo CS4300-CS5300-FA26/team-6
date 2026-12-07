@@ -40,7 +40,7 @@ class CleanupOrphanedUploadsTests(MediaRootTestCase):
         return output.getvalue()
 
     def test_deletes_only_old_unreferenced_study_files(self):
-        """Old orphans under study_files/ are deleted; referenced, recent, and outside files stay."""
+        """Old orphans under study_files/ go; referenced, recent, and outside files stay."""
         referenced = upload(self.user, "referenced.pdf")
         set_file_age(referenced.file.name, timedelta(hours=3))
 
