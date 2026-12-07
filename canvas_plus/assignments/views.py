@@ -13,6 +13,7 @@ from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 from django.db.models import Q
+from ai_inference.exceptions import AIInferenceError
 from accounts.canvas_client import (
     CanvasAPIError,
     CanvasAuthenticationError,
@@ -435,9 +436,48 @@ def edit_effort_estimate(request, course_id, assignment_id):
 
                 return redirect("assignment_list")
 
+        elif action == "automatic":
+            if local_assignment is None:
+                local_assignment = Assignment(
+                    user=request.user,
+                    canvas_course_id=course_id,
+                    canvas_assignment_id=assignment_id,
+                    title=canvas_assignment["title"],
+                    course=canvas_assignment["course_name"],
+                    due_date=canvas_assignment["due_date"],
+                    description=canvas_assignment.get("description"),
+                )
+
+            local_assignment.save()
+
+            try:
+                estimate = estimate_and_save_assignment_effort(
+                    assignment=local_assignment,
+                    assignment_information=canvas_assignment.get("description"),
+                )
+                if estimate is None:
+                    messages.info(
+                        request,
+                        "Automatic estimation was unavailable. Please enter an estimate manually.",
+                    )
+            except AIInferenceError:
+                messages.error(
+                    request,
+                    "Automatic estimation is unavailable. Please enter an estimate manually.",
+                )
+
+            # Preserve the display snapshot and allow manual fallback even if
+            # estimation produced no estimate or raised an inference error.
+            canvas_assignment["estimated_effort_minutes"] = (
+                local_assignment.estimated_effort_minutes
+            )
+            canvas_assignment["effort_estimate_source"] = (
+                local_assignment.effort_estimate_source
+            )
+            form = EffortEstimateForm(instance=local_assignment)
+
         else:
-            # Automatic handling is implemented behind the explicit automatic
-            # action in the US2 slice. Unknown or bypass fields never save.
+            # Unknown actions cannot trigger AI or mutate estimate data.
             form = EffortEstimateForm(
                 request.POST,
                 instance=local_assignment,

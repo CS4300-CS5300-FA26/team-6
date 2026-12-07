@@ -727,3 +727,95 @@ def test_direct_bypass_post_cannot_trigger_ai_or_change_estimate(
     assert assignment.effort_estimate_source == "manual"
     estimate_mock.assert_not_called()
     infer_mock.assert_not_called()
+
+@pytest.mark.django_db
+@patch("assignments.views.estimate_and_save_assignment_effort")
+@patch("assignments.views.load_canvas_context")
+def test_explicit_automatic_post_estimates_new_assignment(
+    load_canvas_context_mock, estimate_mock, client,
+):
+    """An explicit automatic POST creates and estimates a verified new row once."""
+    user = get_user_model().objects.create_user(username="explicit-automatic-owner")
+    client.force_login(user)
+    load_canvas_context_mock.return_value = {
+        "assignments": [{
+            "canvas_assignment_id": 7001,
+            "canvas_course_id": 42,
+            "title": "Automatic Project",
+            "course_name": "CS 4300",
+            "due_date": timezone.now(),
+            "submitted": False,
+            "priority": "Normal",
+            "description": "Design and test a small application.",
+        }],
+        "canvas_connection_expired": False,
+        "canvas_connection_missing": False,
+        "assignments_unavailable": False,
+        "assignments_unavailable_message": "",
+    }
+
+    def save_estimate(assignment, assignment_information):
+        assert assignment_information == "Design and test a small application."
+        assignment.estimated_effort_minutes = 120
+        assignment.effort_estimate_source = "automatic"
+        assignment.save(update_fields=["estimated_effort_minutes", "effort_estimate_source"])
+
+    estimate_mock.side_effect = save_estimate
+
+    response = client.post(
+        reverse("edit_effort_estimate", args=[42, 7001]),
+        {"action": "automatic"},
+    )
+
+    assignment = Assignment.objects.get(
+        user=user,
+        canvas_course_id=42,
+        canvas_assignment_id=7001,
+    )
+    assert response.status_code == 200
+    assert assignment.estimated_effort_minutes == 120
+    assert assignment.effort_estimate_source == "automatic"
+    estimate_mock.assert_called_once()
+
+
+@pytest.mark.django_db
+@patch("assignments.views.estimate_and_save_assignment_effort", return_value=None)
+@patch("assignments.views.load_canvas_context")
+def test_explicit_automatic_post_falls_back_to_manual(
+    load_canvas_context_mock, estimate_mock, client,
+):
+    """No estimate result creates a row and leaves the manual form available."""
+    user = get_user_model().objects.create_user(username="automatic-fallback-owner")
+    client.force_login(user)
+    load_canvas_context_mock.return_value = {
+        "assignments": [{
+            "canvas_assignment_id": 7002,
+            "canvas_course_id": 42,
+            "title": "Fallback Project",
+            "course_name": "CS 4300",
+            "due_date": timezone.now(),
+            "submitted": False,
+            "priority": "Normal",
+            "description": "Short assignment.",
+        }],
+        "canvas_connection_expired": False,
+        "canvas_connection_missing": False,
+        "assignments_unavailable": False,
+        "assignments_unavailable_message": "",
+    }
+
+    response = client.post(
+        reverse("edit_effort_estimate", args=[42, 7002]),
+        {"action": "automatic"},
+    )
+
+    assignment = Assignment.objects.get(
+        user=user,
+        canvas_course_id=42,
+        canvas_assignment_id=7002,
+    )
+    assert response.status_code == 200
+    assert assignment.estimated_effort_minutes is None
+    assert assignment.effort_estimate_source is None
+    assert b"Save Estimate" in response.content
+    estimate_mock.assert_called_once()
