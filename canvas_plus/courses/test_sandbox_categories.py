@@ -298,6 +298,20 @@ class EditCategoryTests(CategoryTestCase):
         self.assertIn("is-off", self.category(response, "Homework")["class"],
                       "Homework was turned on past a bad weight")
 
+    def test_a_refused_click_still_keeps_a_weight_change_sent_with_it(self, _list_courses):
+        """A good weight sent with a click that's refused, like renaming Homework to a name
+        Exams has, is still kept, so the redraw doesn't quietly put the old weight back."""
+        page = self.client.get(self.url)
+
+        response = self.click(page, "rename-2", {"weight-1": "50", "name-2": "exams"})
+
+        self.assertEqual(alerts(self.category(response, "Homework")),
+                         ["There's already a category called Exams."])
+        self.assertEqual(self.box(response, "weight-1")["value"], "50")
+        # Saved too: a later click that doesn't send the weight boxes still has it
+        response = self.post({"action": "category_off-2"})
+        self.assertIn("Weight 50%", self.category(response, "Exams").get_text(" "))
+
     def test_total_points_course_has_no_weight_boxes(self, _list_courses):
         """Weights don't count, so only the name can be edited."""
         self.canvas_grade.return_value = {**CANVAS_GRADE, "apply_assignment_group_weights": False}
