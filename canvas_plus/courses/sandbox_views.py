@@ -198,6 +198,8 @@ def _recalculate(request, course_id):
         if action == "save":
             SavedSandbox.objects.update_or_create(user=request.user, course_id=course_id,
                                                   defaults={"setup": _setup(starting, current)})
+        elif action == "reset-all":
+            SavedSandbox.objects.filter(user=request.user, course_id=course_id).delete()
     except Refused as refused:
         # Redrawn with the reason, like a Django form shown again; htmx skips a 400's body
         shown = refused.shown
