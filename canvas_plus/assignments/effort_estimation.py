@@ -66,10 +66,6 @@ def ai_call_quota_status(user):
     """Return (quota_reached, quota_status_unavailable) without raising database errors."""
     try:
         cutoff = timezone.now() - ROLLING_WINDOW
-        EffortEstimateAICall.objects.filter(
-            user=user,
-            created_at__lt=cutoff,
-        ).delete()
         reached = EffortEstimateAICall.objects.filter(
             user=user,
             created_at__gte=cutoff,

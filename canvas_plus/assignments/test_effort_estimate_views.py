@@ -7,7 +7,7 @@ from django.contrib.messages import get_messages
 from django.urls import reverse
 from django.utils import timezone
 
-from assignments.models import Assignment
+from assignments.models import Assignment, EffortEstimateAICall
 from study_plan.schema import EffortEstimate
 from unittest.mock import patch
 from datetime import timedelta
@@ -512,6 +512,37 @@ def test_safe_and_unsupported_methods_on_effort_page(
     ).exists()
     estimate_mock.assert_not_called()
     infer_mock.assert_not_called()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("method", ["get", "head"])
+@pytest.mark.parametrize("active_count", [0, 20])
+def test_safe_effort_page_preserves_expired_quota_rows(client, method, active_count):
+    """Reading the effort page does not clean up expired quota usage."""
+    user = get_user_model().objects.create_user(username="quota-read-owner")
+    Assignment.objects.create(
+        user=user,
+        canvas_course_id=42,
+        canvas_assignment_id=101,
+        title="Research Paper",
+        course="CS 4300",
+        due_date=timezone.now(),
+    )
+    expired = EffortEstimateAICall.objects.create(
+        user=user,
+        created_at=timezone.now() - timedelta(minutes=61),
+    )
+    EffortEstimateAICall.objects.bulk_create([
+        EffortEstimateAICall(user=user) for _ in range(active_count)
+    ])
+    client.force_login(user)
+
+    response = getattr(client, method)(reverse("edit_effort_estimate", args=[42, 101]))
+
+    assert response.status_code == 200
+    assert response.context["quota_reached"] is (active_count == 20)
+    assert EffortEstimateAICall.objects.filter(pk=expired.pk).exists()
+    assert EffortEstimateAICall.objects.filter(user=user).count() == active_count + 1
 
 
 @pytest.mark.django_db
