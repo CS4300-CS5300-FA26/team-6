@@ -161,7 +161,11 @@ this 25 MB; larger batches receive **"File batch exceeds 25 MB limit"**.
 `validate_batch(user, files)` also enforces per-user quotas of **250 MiB total
 storage** (`MAX_USER_STORAGE_BYTES`) and **100 stored files**
 (`MAX_USER_FILE_COUNT`) across the student's existing `StudyFile` rows plus the
-incoming batch, rejecting excess uploads before saving any rows or bytes. Files
+incoming batch, rejecting excess uploads before saving any rows or bytes.
+`save_attachments` repeats the quota check inside its transaction while holding
+a lock on the student's user row, so two simultaneous uploads cannot both slip
+past the limit; the second waits, sees the first's files, and is rejected with
+the same message. Files
 are saved together with their StudyFile and Attachment rows in a database
 transaction, creating the local Assignment on demand. If any write fails, all
 database writes roll back and cleanup attempts to delete every file already

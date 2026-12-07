@@ -299,6 +299,8 @@ def upload_attachments(request, course_id, assignment_id):
 
     try:
         save_attachments(request.user, assignment, files)
+    except ValidationError as error:
+        messages.error(request, error.messages[0])
     # Production S3 storage raises botocore errors beyond OSError.
     except Exception:  # pylint: disable=broad-exception-caught
         messages.error(request, "Unable to upload files. Please try again.")

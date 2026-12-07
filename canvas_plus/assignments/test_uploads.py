@@ -360,3 +360,27 @@ class AttachmentUploadTests(MediaRootTestCase):
         self.assertRedirects(response, reverse("assignment_list"))
         self.assertEqual(StudyFile.objects.filter(user=self.user).count(), MAX_USER_FILE_COUNT)
         self.assertEqual(Attachment.objects.filter(user=self.user).count(), 2)
+
+    def test_upload_racing_another_upload_past_the_quota_is_rejected_at_save(self):
+        """Given another upload fills the quota after this one is checked, saving rejects it."""
+        real_save = import_module("assignments.uploads").save_attachments
+
+        def other_upload_commits_first(*args):
+            StudyFile.objects.create(
+                user=self.user,
+                file=f"study_files/{self.user.pk}/raced.bin",
+                original_name="raced.bin",
+                size=MAX_USER_STORAGE_BYTES,
+            )
+            return real_save(*args)
+
+        with patch("assignments.views.save_attachments", side_effect=other_upload_commits_first):
+            response = self.post_batch([SimpleUploadedFile("late.txt", b"late")])
+        self.assert_redirect_message(
+            response,
+            "Upload would exceed your 250 MB storage limit. Remove some files and try again.",
+        )
+        self.assertEqual(list(StudyFile.objects.values_list("original_name", flat=True)),
+                         ["raced.bin"])
+        self.assertEqual(Attachment.objects.count(), 0)
+        self.assertEqual([path for path in Path(self.media_root).rglob("*") if path.is_file()], [])

@@ -1,6 +1,7 @@
 """Validating, saving, and cleaning up student file attachments."""
 import logging
 
+from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Count, Sum
@@ -22,12 +23,14 @@ def validate_batch(user, files):
     """Reject an empty batch, one over 25 MiB, or one exceeding the student's quotas."""
     if not files:
         raise ValidationError("Choose at least one file to upload.")
-    batch_bytes = sum(item.size for item in files)
-    if batch_bytes > MAX_UPLOAD_BATCH_BYTES:
+    if sum(item.size for item in files) > MAX_UPLOAD_BATCH_BYTES:
         raise ValidationError("File batch exceeds 25 MB limit")
-    # ponytail: Quota check runs before the save transaction, so two concurrent
-    # uploads can both pass; upgrade path is re-checking under a user row lock
-    # in save_attachments.
+    # Fast rejection before any Canvas request; save_attachments re-checks under a lock.
+    check_quota(user, files)
+
+
+def check_quota(user, files):
+    """Reject a batch that would push the student past their storage or file-count limit."""
     # Django supplies model managers dynamically.
     usage = StudyFile.objects.filter(user=user).aggregate(  # pylint: disable=no-member
         total_bytes=Coalesce(Sum("size"), 0),
@@ -37,19 +40,26 @@ def validate_batch(user, files):
         raise ValidationError(
             "Upload would exceed your 100-file limit. Remove some files and try again."
         )
-    if usage["total_bytes"] + batch_bytes > MAX_USER_STORAGE_BYTES:
+    if usage["total_bytes"] + sum(item.size for item in files) > MAX_USER_STORAGE_BYTES:
         raise ValidationError(
             "Upload would exceed your 250 MB storage limit. Remove some files and try again."
         )
 
 
 def save_attachments(user, canvas_assignment, files):
-    """Save a batch atomically, removing its stored bytes if any write fails."""
+    """Save a batch atomically, removing its stored bytes if any write fails.
+
+    Raises ValidationError, with nothing saved, if the batch would exceed the
+    student's quota once concurrent uploads have committed.
+    """
     # Django supplies model managers and bound file methods dynamically.
     # pylint: disable=no-member
     stored_files = []
     try:
         with transaction.atomic():
+            # Lock the student's row so their concurrent uploads check the quota one at a time.
+            get_user_model().objects.select_for_update().get(pk=user.pk)
+            check_quota(user, files)
             assignment, _ = Assignment.objects.get_or_create(
                 user=user,
                 canvas_assignment_id=canvas_assignment["canvas_assignment_id"],
@@ -70,6 +80,8 @@ def save_attachments(user, canvas_assignment, files):
                 Attachment.objects.create(
                     user=user, assignment=assignment, study_file=study_file, category="",
                 )
+    except ValidationError:
+        raise
     # Production S3 storage raises botocore errors beyond OSError.
     except Exception:  # pylint: disable=broad-exception-caught
         logger.exception("Unable to save attachment batch")
