@@ -1,4 +1,5 @@
 """Making professor-written Canvas syllabus HTML safe to show in Canvas+."""
+import re
 from html import unescape
 from urllib.parse import urlsplit
 
@@ -9,6 +10,9 @@ from django.utils.html import strip_tags
 from .files import FILE_PATH
 
 FILE_LINK_CLASS = "instructure_file_link"  # Canvas's own marker on links to course files
+LOCAL_IMAGE_PATH = re.compile(
+    r"/static/(?:[a-zA-Z0-9_-][a-zA-Z0-9_.-]*/)*[a-zA-Z0-9_-][a-zA-Z0-9_.-]*"
+)
 
 
 def clean_syllabus(html, canvas_url, course_id):
@@ -21,7 +25,9 @@ def clean_syllabus(html, canvas_url, course_id):
     canvas_host = urlsplit(canvas_url).hostname
 
     def redirect_canvas_links(tag, attribute, value):
-        """Keep outside links; send this course's files to Canvas+; drop other Canvas links."""
+        """Restrict images and redirect this course's Canvas file links to Canvas+."""
+        if tag == "img" and attribute == "src":
+            return value if LOCAL_IMAGE_PATH.fullmatch(value) else None
         if tag != "a" or attribute != "href":
             return value
         try:
