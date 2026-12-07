@@ -34,10 +34,14 @@ team-6/
 │   │   ├── templates/assignments/
 │   │   │   └── assignment_list.html
 │   │   │   └── search_assignments.html
+│   │   ├── management/commands/
+│   │   │   └── cleanup_orphaned_uploads.py  # Sweeps stored uploads no record points to
 │   │   ├── admin.py
 │   │   ├── apps.py
 │   │   ├── models.py
+│   │   ├── signals.py                  # Deletes a removed file's stored bytes after commit
 │   │   ├── sync.py
+│   │   ├── uploads.py                  # Upload size and per-user quota checks, save, remove
 │   │   ├── test_assignment_search.py
 │   │   ├── tests.py
 │   │   ├── urls.py
@@ -213,6 +217,13 @@ with `DJANGO_DEBUG=False`, missing entries prevent startup, and partial
 configuration prevents startup in every mode. See the
 [assignment upload guide](docs/assignment-models.md#upload-storage) for the storage
 options and quotas. Uploaded files have no public media route.
+
+Removing a file's last attachment, or deleting an account, deletes the stored
+file once the database change commits. To sweep anything left behind by a failed
+storage delete or an interrupted upload, run
+`python manage.py cleanup_orphaned_uploads` periodically (for example with Heroku
+Scheduler). It only deletes files under `study_files/` that no record points to
+and that are more than an hour old.
 
 ## Running the application
 
@@ -482,3 +493,7 @@ Stephen Tovar used copilot to assist with creating the .ics serialization and ca
 #### Keep the calendar feed current (issue 46)
 
 Joshua Douglas directed verification that the next feed refresh reflects added, edited, and removed deadlines and study sessions. The Qwen4 35B A3B local model (via OpenCode) drafted the pytest tests, Behave acceptance scenarios, and documentation updates, and Claude Code reviewed the changes.
+
+#### Upload cleanup and per-user quotas (issue 173)
+
+Joshua Douglas used Claude Code to plan the fix from the pentest report's recommendation for finding F3 and to review the result. Gemini 4 Neon (via Antigravity) drafted the code, the pytest and Behave tests, and the documentation updates. Claude Code tightened the cleanup command's test checks and flip-checked the tests by breaking the stored-file delete, the storage limit, and the cleanup age check on purpose; each break was caught. Claude Code ran pytest, Behave, and pylint with the CI settings before the PR was opened.
