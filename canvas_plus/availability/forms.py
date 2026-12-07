@@ -1,5 +1,7 @@
 """Form to create and update availability"""
 
+from datetime import date, datetime, time, timedelta, timezone as dt_timezone
+
 #import forms and model
 from django import forms
 from django.utils import timezone
@@ -47,4 +49,58 @@ class AvailabilityForm(forms.ModelForm):
             )
 
         #returns validated data back to django.
+        return cleaned_data
+
+
+class PlanningAssignmentFilterForm(forms.Form):
+    """Validate GET query parameters for filtering study-plan assignments."""
+
+    MIN_FILTER_DATE = date(1, 1, 2)
+    MAX_FILTER_DATE = date(9999, 12, 30)
+    INVALID_DATE_MESSAGE = "Enter valid start and end dates."
+    DATE_RANGE_MESSAGE = "Enter dates between 0001-01-02 and 9999-12-30."
+
+    q = forms.CharField(required=False)
+    course = forms.CharField(required=False)
+    due_from = forms.DateField(
+        required=False,
+        input_formats=["%Y-%m-%d"],
+        error_messages={"invalid": INVALID_DATE_MESSAGE},
+    )
+    due_to = forms.DateField(
+        required=False,
+        input_formats=["%Y-%m-%d"],
+        error_messages={"invalid": INVALID_DATE_MESSAGE},
+    )
+    no_due_date = forms.CharField(required=False)
+
+    def clean(self):
+        """Convert validated filter dates into timezone-aware bounds."""
+        cleaned_data = super().clean()
+        local_timezone = timezone.get_current_timezone()
+        start_day = cleaned_data.get("due_from")
+        end_day = cleaned_data.get("due_to")
+
+        for day in (start_day, end_day):
+            if day is not None and not self.MIN_FILTER_DATE <= day <= self.MAX_FILTER_DATE:
+                raise forms.ValidationError(self.DATE_RANGE_MESSAGE)
+
+        try:
+            if start_day is not None:
+                start_bound = timezone.make_aware(
+                    datetime.combine(start_day, time.min),
+                    local_timezone,
+                )
+                start_bound.astimezone(dt_timezone.utc)
+                cleaned_data["start_bound"] = start_bound
+            if end_day is not None:
+                end_bound = timezone.make_aware(
+                    datetime.combine(end_day + timedelta(days=1), time.min),
+                    local_timezone,
+                )
+                end_bound.astimezone(dt_timezone.utc)
+                cleaned_data["end_bound"] = end_bound
+        except (OverflowError, ValueError) as exc:
+            raise forms.ValidationError(self.DATE_RANGE_MESSAGE) from exc
+
         return cleaned_data

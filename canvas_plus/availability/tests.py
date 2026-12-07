@@ -8,6 +8,7 @@ from django.contrib.auth import get_user_model
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.formats import date_format
+from assignments.models import Assignment
 from .forms import AvailabilityForm
 from .models import Availability
 
@@ -400,3 +401,79 @@ class AvailabilityViewTests(TestCase):
             availability.end_time,
             time(16, 0),
         )
+
+    def test_availability_search_rejects_nul_character(self):
+        """A NUL byte in the availability assignment search query never causes a 500."""
+        Assignment.objects.create(
+            user=self.user,
+            canvas_course_id=11,
+            canvas_assignment_id=501,
+            title="Biology Lab",
+            course="Biology",
+            due_date=timezone.now() + timedelta(days=1),
+            sync_state="synced",
+        )
+
+        response = self.client.get(
+            reverse("availability:list"),
+            {"q": "bio\x00logy"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Null characters are not allowed.")
+        self.assertNotContains(response, "Biology Lab")
+
+    def test_availability_course_filter_rejects_nul_character(self):
+        """A NUL byte in the availability course filter never causes a 500."""
+        Assignment.objects.create(
+            user=self.user,
+            canvas_course_id=11,
+            canvas_assignment_id=502,
+            title="Biology Lab",
+            course="Biology",
+            due_date=timezone.now() + timedelta(days=1),
+            sync_state="synced",
+        )
+
+        response = self.client.get(
+            reverse("availability:list"),
+            {"course": "Bio\x00logy"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Null characters are not allowed.")
+        self.assertNotContains(response, "Biology Lab")
+
+    def test_availability_due_date_overflow_shows_validation_error(self):
+        """Extreme due-date filters return a validation message instead of 500."""
+        Assignment.objects.create(
+            user=self.user,
+            canvas_course_id=11,
+            canvas_assignment_id=503,
+            title="Biology Lab",
+            course="Biology",
+            due_date=timezone.now() + timedelta(days=1),
+            sync_state="synced",
+        )
+
+        for params in (
+            {"due_from": "9999-12-31"},
+            {"due_to": "9999-12-31"},
+            {"due_from": "0001-01-01"},
+        ):
+            with self.subTest(params=params):
+                response = self.client.get(reverse("availability:list"), params)
+                self.assertEqual(response.status_code, 200)
+                self.assertContains(
+                    response,
+                    "Enter dates between 0001-01-02 and 9999-12-30.",
+                )
+                self.assertNotContains(response, "Biology Lab")
+
+        invalid_response = self.client.get(
+            reverse("availability:list"),
+            {"due_from": "not-a-date"},
+        )
+        self.assertEqual(invalid_response.status_code, 200)
+        self.assertContains(invalid_response, "Enter valid start and end dates.")
+

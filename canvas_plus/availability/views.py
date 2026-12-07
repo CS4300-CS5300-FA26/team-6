@@ -1,5 +1,5 @@
 """Views for creating and updating student availability."""
-from datetime import date, datetime, time, timedelta
+from datetime import datetime, time, timedelta
 
 #imports for user login, html templates, availability form, and model.
 from django.db.models import Q
@@ -10,7 +10,7 @@ from django.utils import timezone
 from assignments.models import Assignment
 from assignments.views import load_canvas_context
 from study_plan.selectors import study_plan_context  # pylint: disable=import-error
-from .forms import AvailabilityForm
+from .forms import AvailabilityForm, PlanningAssignmentFilterForm
 from .models import Availability
 from .week_grid import GRID_LABELS, save_week, week_grid
 
@@ -62,52 +62,48 @@ def availability_list(request):
     )
     planning_assignments = all_planning_assignments
 
-    query = request.GET.get("q", "").strip()
-    course = request.GET.get("course", "").strip()
-    due_from = request.GET.get("due_from")
-    due_to = request.GET.get("due_to")
-    no_due_date = request.GET.get("no_due_date") == "1"
+    filter_form = PlanningAssignmentFilterForm(request.GET)
+    raw_due_from = request.GET.get("due_from")
+    raw_due_to = request.GET.get("due_to")
+    date_filter_submitted = raw_due_from is not None or raw_due_to is not None
+    query = ""
+    course = ""
+    no_due_date = False
     assignment_filter_error = ""
 
-    if query:
-        planning_assignments = planning_assignments.filter(
-            Q(title__icontains=query) | Q(course__icontains=query)
-        )
-    if course:
-        planning_assignments = planning_assignments.filter(course=course)
+    if filter_form.is_valid():
+        query = filter_form.cleaned_data["q"]
+        course = filter_form.cleaned_data["course"]
+        no_due_date = filter_form.cleaned_data["no_due_date"] == "1"
 
-    date_filter_submitted = due_from is not None or due_to is not None
-    if no_due_date:
-        planning_assignments = planning_assignments.filter(due_date__isnull=True)
-    elif not date_filter_submitted:
-        planning_assignments = planning_assignments.filter(
-            due_date__gte=window_start,
-            due_date__lt=window_end,
-        )
-    else:
-        try:
-            start_day = date.fromisoformat(due_from) if due_from else None
-            end_day = date.fromisoformat(due_to) if due_to else None
-        except ValueError:
-            assignment_filter_error = "Enter valid start and end dates."
-            planning_assignments = planning_assignments.none()
+        if query:
+            planning_assignments = planning_assignments.filter(
+                Q(title__icontains=query) | Q(course__icontains=query)
+            )
+        if course:
+            planning_assignments = planning_assignments.filter(course=course)
+
+        if no_due_date:
+            planning_assignments = planning_assignments.filter(due_date__isnull=True)
+        elif not date_filter_submitted:
+            planning_assignments = planning_assignments.filter(
+                due_date__gte=window_start,
+                due_date__lt=window_end,
+            )
         else:
-            if start_day is not None:
-                start_bound = timezone.make_aware(
-                    datetime.combine(start_day, time.min),
-                    local_timezone,
-                )
+            start_bound = filter_form.cleaned_data.get("start_bound")
+            end_bound = filter_form.cleaned_data.get("end_bound")
+            if start_bound is not None:
                 planning_assignments = planning_assignments.filter(
                     due_date__gte=start_bound,
                 )
-            if end_day is not None:
-                end_bound = timezone.make_aware(
-                    datetime.combine(end_day + timedelta(days=1), time.min),
-                    local_timezone,
-                )
+            if end_bound is not None:
                 planning_assignments = planning_assignments.filter(
                     due_date__lt=end_bound,
                 )
+    else:
+        assignment_filter_error = next(iter(filter_form.errors.values()))[0]
+        planning_assignments = planning_assignments.none()
 
     planning_assignments = planning_assignments.order_by("due_date", "title", "pk")
     planning_courses = all_planning_assignments.values_list(
@@ -129,10 +125,10 @@ def availability_list(request):
             "assignment_query": query,
             "assignment_course_filter": course,
             "assignment_due_from": (
-                due_from if due_from is not None else local_today.isoformat()
+                raw_due_from if raw_due_from is not None else local_today.isoformat()
             ),
             "assignment_due_to": (
-                due_to if due_to is not None else default_due_to.isoformat()
+                raw_due_to if raw_due_to is not None else default_due_to.isoformat()
             ),
             "assignment_no_due_date": no_due_date,
             "assignment_filter_error": assignment_filter_error,
