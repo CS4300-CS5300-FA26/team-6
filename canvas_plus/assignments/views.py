@@ -26,13 +26,14 @@ from accounts.canvas_client import (
 )
 from accounts.models import CanvasConnection, SavedTokenError
 from accounts.course_cache import cached_courses
+from ai_inference.exceptions import AIInferenceError
 from .grades import RECENT_WINDOW, recent_grades
 from .models import Attachment, Assignment
 from .priority import priority
 from .sync import sync_canvas_assignments_if_needed
 from .uploads import save_attachments, validate_batch
 from .week import this_week_context
-from .forms import EffortEstimateForm 
+from .forms import AssignmentSearchForm, EffortEstimateForm
 from .effort_estimation import (
     AI_CALL_LIMIT,
     EffortEstimationQuotaUnavailable,
@@ -144,31 +145,35 @@ def load_canvas_context(user, *, sync_all_assignments=False, load_upcoming=True)
 def search_assignments(request):
     """Search the signed-in student's locally indexed Canvas assignments."""
 
-    # Normalize the search term so whitespace-only searches are treated
-    # the same as an empty search.
-    search_term = request.GET.get("q", "").strip()
+    form = AssignmentSearchForm(request.GET)
+    search_term = ""
+    search_error = ""
 
-    # Start with no results. An empty search must not query assignments.
+    # Start with no results. An empty or invalid search must not query assignments.
     results = Assignment.objects.none()
     search_ran = False
 
-    if search_term:
-        search_ran = True
+    if form.is_valid():
+        search_term = form.cleaned_data["q"]
+        if search_term:
+            search_ran = True
 
-        # Search only assignments owned by the signed-in student and
-        # currently marked as successfully synchronized from Canvas.
-        results = Assignment.objects.filter(
-            user=request.user,
-            sync_state="synced",
-        ).filter(
-            # A match in either the assignment title or description
-            # should include the assignment in the results.
-            Q(title__icontains=search_term)
-            | Q(description__icontains=search_term)
-        ).order_by(
-            "course",
-            "title",
-        )
+            # Search only assignments owned by the signed-in student and
+            # currently marked as successfully synchronized from Canvas.
+            results = Assignment.objects.filter(
+                user=request.user,
+                sync_state="synced",
+            ).filter(
+                # A match in either the assignment title or description
+                # should include the assignment in the results.
+                Q(title__icontains=search_term)
+                | Q(description__icontains=search_term)
+            ).order_by(
+                "course",
+                "title",
+            )
+    else:
+        search_error = form.errors["q"][0]
 
     # CanvasConnection stores the student's Canvas host. We only use it
     # to construct assignment links; the search itself remains local.
@@ -200,6 +205,7 @@ def search_assignments(request):
         "assignments/search_assignments.html",
         {
             "search_term": search_term,
+            "search_error": search_error,
             "search_ran": search_ran,
             "search_results": search_results,
         },

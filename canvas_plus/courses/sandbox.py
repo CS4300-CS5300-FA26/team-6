@@ -1,5 +1,5 @@
 """The grade sandbox's math: a course grade from assignments a student can try scores on."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import ROUND_HALF_UP, Decimal
 
 
@@ -39,6 +39,25 @@ class SandboxCategory:
     weight: float
     drop_lowest: int = 0
     drop_highest: int = 0
+    made_up: bool = False
+    counts: bool = True
+
+
+@dataclass(frozen=True)
+class Sandbox:
+    """Everything I can change in a sandbox: categories, assignments, and how they count."""
+
+    categories: list
+    rows: list
+    weighted: bool
+
+    def counted_rows(self):
+        """My assignments as the grade sees them: a turned-off category's count for nothing.
+
+        Each assignment keeps its own on or off, so turning the category back on keeps it.
+        """
+        off = {category.id for category in self.categories if not category.counts}
+        return [replace(row, counts=False) if row.category in off else row for row in self.rows]
 
 
 NOT_COUNTED = "Doesn't count toward your grade"
@@ -106,6 +125,15 @@ def category_totals(rows):
             earned, possible = totals.get(row.category, (0, 0))
             totals[row.category] = (earned + row.score, possible + _possible(row))
     return totals
+
+
+def weight_used(weights, rows):
+    """The weights the grade uses, added exactly: categories with points possible among
+    assignments that count. None when no category has any."""
+    graded = [category for category, (_, possible) in category_totals(rows).items() if possible]
+    if not graded:
+        return None
+    return sum((Decimal(str(weights[category])) for category in graded), Decimal(0))
 
 
 def sandbox_grade(weights, rows, weighted=True):

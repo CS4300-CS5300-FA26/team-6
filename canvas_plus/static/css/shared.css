@@ -254,7 +254,9 @@ details[open] > summary.button-secondary { margin-bottom: 0.5rem; }
 }
 
 /* Grade sandbox */
-.sandbox-summary { margin: 0 0 1rem; padding: 0.75rem 1rem; border-radius: 6px; background: #17324d; color: #fff; }
+/* The grade trails at the top of the screen, so I can see it change while I try scores far down */
+.sandbox-summary { position: sticky; top: 0; z-index: 1; margin: 0 0 1rem; padding: 0.75rem 1rem;
+  border-radius: 6px; background: #17324d; color: #fff; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2); }
 .sandbox-label { margin: 0; font-size: 0.85rem; color: #cbd5d1; }
 .sandbox-grade { margin: 0; font-size: 1.8rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .sandbox-category { margin: 0 0 1rem; border: 1px solid #17324d; border-radius: 6px; overflow: hidden; }
@@ -264,17 +266,29 @@ details[open] > summary.button-secondary { margin-bottom: 0.5rem; }
 .sandbox-weight { margin: 0; font-weight: 700; }
 .sandbox-note { margin: 0.75rem 0.75rem 0; padding: 0.4rem 0.6rem; border: 1px solid #cbd5d1; border-radius: 6px;
   background: #f5f8f6; color: #284b6d; font-size: 0.9rem; }
-.sandbox-assignments { list-style: none; margin: 0; padding: 0.75rem; display: grid; gap: 0.6rem; }
+/* minmax(0, 1fr) lets an assignment shrink to the screen instead of to its widest box */
+.sandbox-assignments { list-style: none; margin: 0; padding: 0.75rem; display: grid;
+  grid-template-columns: minmax(0, 1fr); gap: 0.6rem; }
 .sandbox-assignment { padding: 0.5rem 0.75rem; border: 1px solid #cbd5d1; border-radius: 6px; background: #fff; }
 .sandbox-assignment.is-graded { border-color: #284b6d; background: #f6f9fc; }
 .sandbox-assignment.is-off { border-style: dashed; background: #f5f8f6; color: #52615c; }
 .sandbox-assignment.is-off .sandbox-name { text-decoration: line-through; }
+.sandbox-category.is-off { border-style: dashed; }
+/* The Turn on button stays bright, so I can see how to bring the category back */
+.sandbox-category.is-off .sandbox-category-header > :not(.sandbox-action),
+.sandbox-category.is-off .sandbox-assignments { opacity: 0.6; }
+.sandbox-edit { margin: 0 0.75rem 0.75rem; }
+.sandbox-edit summary { cursor: pointer; font-weight: 700; }
+.sandbox-edit[open] { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
+.sandbox-edit summary { flex-basis: 100%; }
+.sandbox-edit input[type="text"] { width: 12rem; }
+.sandbox-edit input[type="number"] { width: 6rem; }
 .sandbox-assignment-top { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .sandbox-name { font-weight: 700; }
 .sandbox-badge { padding: 0.05rem 0.4rem; border: 1px solid #17324d; border-radius: 4px; font-size: 0.75rem; }
 .sandbox-badge.is-graded { background: #17324d; color: #fff; }
 .sandbox-score { display: flex; align-items: center; gap: 0.75rem; margin-top: 0.4rem; }
-.sandbox-score input[type="range"] { flex: 1; accent-color: #17324d; }
+.sandbox-score input[type="range"] { flex: 1; min-width: 0; accent-color: #17324d; }
 .sandbox-score input[type="range"]:disabled { opacity: 0.45; }
 .sandbox-value { min-width: 6rem; text-align: right; font-variant-numeric: tabular-nums; }
 .sandbox-lock { margin: 0.25rem 0 0; font-size: 0.8rem; color: #284b6d; }
@@ -283,8 +297,10 @@ details[open] > summary.button-secondary { margin-bottom: 0.5rem; }
   color: #9b1c13; font-size: 0.75rem; }
 .sandbox-action { margin: 0.4rem 0.4rem 0 0; padding: 0.2rem 0.6rem; font-size: 0.8rem; cursor: pointer; }
 #sandbox-form > .sandbox-action { margin: 0 0 1rem; }
-.sandbox-max { display: inline-flex; align-items: center; gap: 0.4rem; margin-top: 0.4rem; font-size: 0.8rem; }
+.sandbox-max { display: inline-flex; align-items: center; gap: 0.4rem; margin: 0.4rem 0.75rem 0 0;
+  font-size: 0.8rem; }
 .sandbox-max input { width: 6rem; }
+.sandbox-max select { min-width: 0; max-width: 12rem; }
 .sandbox-add { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin: 0 0.75rem 0.75rem;
   padding: 0.5rem 0.75rem; border: 1px dashed #17324d; border-radius: 6px; font-size: 0.85rem; }
 .sandbox-add legend { padding: 0 0.25rem; font-weight: 700; }
@@ -293,3 +309,24 @@ details[open] > summary.button-secondary { margin-bottom: 0.5rem; }
 .sandbox-add .sandbox-action { margin: 0; }
 .sandbox-problem { flex-basis: 100%; margin: 0.25rem 0 0; color: #9b1c13; font-size: 0.8rem; font-weight: 700; }
 .sandbox-action:disabled { opacity: 0.5; }
+.sandbox-mode { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0 0 1rem; }
+.sandbox-mode .sandbox-action { margin: 0; }
+#weights-note { margin: 0 0 1rem; }
+/* An 80-character name with no spaces wraps instead of pushing the page sideways */
+.sandbox-category-header h2, .sandbox-name, .sandbox-edit summary, .sandbox-add legend { overflow-wrap: anywhere; }
+
+@media (max-width: 40rem) {
+	/* On a phone each box gets its own line, under its label, and buttons are big enough to tap */
+	.sandbox-max { display: grid; gap: 0.2rem; width: 100%; margin-right: 0; }
+	.sandbox-max input, .sandbox-max select { width: 100%; max-width: none; }
+	.sandbox-edit input[type="text"], .sandbox-add input[type="text"] { width: 100%; }
+	.sandbox-action { padding: 0.4rem 0.75rem; font-size: 0.9rem; }
+	/* A slimmer trailing grade, so it covers little of a phone screen */
+	.sandbox-summary { display: flex; align-items: baseline; justify-content: space-between;
+	  gap: 0.5rem; padding: 0.4rem 0.75rem; }
+	.sandbox-grade { font-size: 1.4rem; }
+	/* The slider gets the whole width to drag along, with its score under it */
+	.sandbox-score { flex-wrap: wrap; gap: 0.25rem; }
+	.sandbox-score input[type="range"] { flex-basis: 100%; }
+	.sandbox-value { min-width: 0; margin-left: auto; }
+}

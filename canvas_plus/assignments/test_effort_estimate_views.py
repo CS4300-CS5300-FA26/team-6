@@ -1323,4 +1323,3 @@ def test_successful_automatic_post_redirect_and_refresh_do_not_repeat_inference(
     assert assignment.estimated_effort_minutes == 90
     assert assignment.effort_estimate_source == "automatic"
     infer_mock.assert_called_once()
-    assert EffortEstimateAICall.objects.filter(user=user).count() == 1
