@@ -25,6 +25,7 @@ from accounts.canvas_client import (
 )
 from accounts.models import CanvasConnection, SavedTokenError
 from accounts.course_cache import cached_courses
+from ai_inference.exceptions import AIInferenceError
 from .grades import RECENT_WINDOW, recent_grades
 from .models import Attachment, Assignment
 from .priority import priority
@@ -35,7 +36,7 @@ from .uploads import (
     validate_batch,
 )
 from .week import this_week_context
-from .forms import EffortEstimateForm 
+from .forms import AssignmentSearchForm, EffortEstimateForm
 from study_plan.effort_estimation import estimate_and_save_assignment_effort
 from study_plan.exceptions import StudyPlanError
 from study_plan.generate import generate_plan
@@ -138,31 +139,35 @@ def load_canvas_context(user, *, sync_all_assignments=False, load_upcoming=True)
 def search_assignments(request):
     """Search the signed-in student's locally indexed Canvas assignments."""
 
-    # Normalize the search term so whitespace-only searches are treated
-    # the same as an empty search.
-    search_term = request.GET.get("q", "").strip()
+    form = AssignmentSearchForm(request.GET)
+    search_term = ""
+    search_error = ""
 
-    # Start with no results. An empty search must not query assignments.
+    # Start with no results. An empty or invalid search must not query assignments.
     results = Assignment.objects.none()
     search_ran = False
 
-    if search_term:
-        search_ran = True
+    if form.is_valid():
+        search_term = form.cleaned_data["q"]
+        if search_term:
+            search_ran = True
 
-        # Search only assignments owned by the signed-in student and
-        # currently marked as successfully synchronized from Canvas.
-        results = Assignment.objects.filter(
-            user=request.user,
-            sync_state="synced",
-        ).filter(
-            # A match in either the assignment title or description
-            # should include the assignment in the results.
-            Q(title__icontains=search_term)
-            | Q(description__icontains=search_term)
-        ).order_by(
-            "course",
-            "title",
-        )
+            # Search only assignments owned by the signed-in student and
+            # currently marked as successfully synchronized from Canvas.
+            results = Assignment.objects.filter(
+                user=request.user,
+                sync_state="synced",
+            ).filter(
+                # A match in either the assignment title or description
+                # should include the assignment in the results.
+                Q(title__icontains=search_term)
+                | Q(description__icontains=search_term)
+            ).order_by(
+                "course",
+                "title",
+            )
+    else:
+        search_error = form.errors["q"][0]
 
     # CanvasConnection stores the student's Canvas host. We only use it
     # to construct assignment links; the search itself remains local.
@@ -194,6 +199,7 @@ def search_assignments(request):
         "assignments/search_assignments.html",
         {
             "search_term": search_term,
+            "search_error": search_error,
             "search_ran": search_ran,
             "search_results": search_results,
         },
@@ -451,10 +457,21 @@ def edit_effort_estimate(request, course_id, assignment_id):
         # Attempt to generate an automatic effort estimate using the assignment description supplied by Canvas.
         # If there is not enough information, the helper returns None and the student can enter an estimate manually instead.
         if local_assignment.estimated_effort_minutes is None:
-            estimate_and_save_assignment_effort(
-                assignment=local_assignment,
-                assignment_information=canvas_assignment.get("description"),
-            )
+            try:
+                estimate_and_save_assignment_effort(
+                    assignment=local_assignment,
+                    assignment_information=canvas_assignment.get("description"),
+                )
+            except AIInferenceError as error:
+                logger.warning(
+                    "Automatic effort estimation unavailable for assignment %s: %s",
+                    local_assignment.pk,
+                    type(error).__name__,
+                )
+                messages.warning(
+                    request,
+                    "Automatic estimate is unavailable right now. Enter your own estimate below.",
+                )
 
         # Add any newly generated estimate to the template context.
         canvas_assignment["estimated_effort_minutes"] = (

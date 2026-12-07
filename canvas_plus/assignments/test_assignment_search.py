@@ -310,4 +310,31 @@ def test_assignment_list_links_to_search_page(client):
     assert response.status_code == 200
     assert reverse("search_assignments").encode() in response.content
     assert b"Search" in response.content
-    
+
+
+@pytest.mark.django_db
+def test_search_rejects_nul_character_input(client):
+    """A search term containing a NUL byte should show a validation error, never 500."""
+    user = get_user_model().objects.create_user(
+        username="nul-search-user",
+    )
+    client.force_login(user)
+
+    Assignment.objects.create(
+        user=user,
+        canvas_course_id=42,
+        canvas_assignment_id=101,
+        title="Lab 3: Recursion",
+        course="CS 4300",
+        description="Practice recursion.",
+        sync_state="synced",
+    )
+
+    response = client.get(
+        reverse("search_assignments"),
+        {"q": "lab\x00test"},
+    )
+
+    assert response.status_code == 200
+    assert b"Null characters are not allowed." in response.content
+    assert b"Lab 3: Recursion" not in response.content
