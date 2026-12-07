@@ -306,6 +306,7 @@ Assignment search supports:
 - Course name display in search results
 - Direct links back to the assignment in Canvas
 - Empty-search validation
+- Invalid-character rejection (such as NUL bytes)
 - No-results messaging
 
 Search runs against locally synchronized `Assignment` records rather than making a live Canvas API request for every search. Only assignments owned by the signed-in student and currently marked as `synced` are included in normal search results.
