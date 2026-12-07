@@ -17,6 +17,20 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: canvas_plus
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     env:
       DJANGO_DEBUG: "False"
       DJANGO_SECRET_KEY: "fake-secret-key"
@@ -55,6 +69,11 @@ jobs:
 
       - name: Check test
         run: python -m pytest
+
+      - name: Run PostgreSQL NUL regression tests
+        env:
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/canvas_plus?sslmode=disable
+        run: python -m pytest -k nul_character
 
       - name: Run behave acceptance tests
         working-directory: canvas_plus

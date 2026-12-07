@@ -306,6 +306,7 @@ Assignment search supports:
 - Course name display in search results
 - Direct links back to the assignment in Canvas
 - Empty-search validation
+- Invalid-character rejection (such as NUL bytes)
 - No-results messaging
 
 Search runs against locally synchronized `Assignment` records rather than making a live Canvas API request for every search. Only assignments owned by the signed-in student and currently marked as `synced` are included in normal search results.
@@ -482,3 +483,6 @@ Stephen Tovar used copilot to assist with creating the .ics serialization and ca
 #### Keep the calendar feed current (issue 46)
 
 Joshua Douglas directed verification that the next feed refresh reflects added, edited, and removed deadlines and study sessions. The Qwen4 35B A3B local model (via OpenCode) drafted the pytest tests, Behave acceptance scenarios, and documentation updates, and Claude Code reviewed the changes.
+#### Handle malformed search, date, and AI inputs (issue 175)
+
+Joshua Douglas used Claude Code (Claude Opus 5.5) as the orchestrator and Gemini 4 Neon (via Antigravity) to implement the pentest report's recommended fix for finding F5: Django forms for search and date query parameters, catching date overflow, a manual-entry fallback when AI estimation fails, and PostgreSQL regression tests in CI. Claude Code reviewed the changes, simplified the date validation, and re-ran the tests, confirming that the NUL-character tests fail against PostgreSQL without the fix.
