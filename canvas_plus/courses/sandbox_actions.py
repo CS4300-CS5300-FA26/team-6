@@ -247,6 +247,8 @@ def adjusted(starting, current, action, data):
 
 def _clicked(starting, current, action, data):
     """My sandbox after one click, once the weights it sent are in."""
+    if action == "save":  # the view keeps it; nothing else changes
+        return current
     if action == "new-category":
         return _with_category(starting, current, data)
     if action in MODES:

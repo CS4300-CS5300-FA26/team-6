@@ -56,8 +56,8 @@ Then each lands under study_files/<user id>/ with a distinct uuid name
 And the stored bytes exist on disk
 
 Given a student who deletes their account
-When the user row is deleted
-Then their StudyFile rows cascade away, but the stored files remain on disk
+When the user row is deleted and the transaction commits
+Then their StudyFile rows cascade away and the stored files are deleted on commit
 ```
 
 ### Attachments
@@ -157,7 +157,15 @@ An empty batch or unavailable Canvas data is rejected; an assignment outside
 that list returns 404 without saving anything.
 
 The combined batch limit is **26,214,400 bytes (25 MiB)**, inclusive. The UI calls
-this 25 MB; larger batches receive **"File batch exceeds 25 MB limit"**. Files
+this 25 MB; larger batches receive **"File batch exceeds 25 MB limit"**.
+`validate_batch(user, files)` also enforces per-user quotas of **250 MiB total
+storage** (`MAX_USER_STORAGE_BYTES`) and **100 stored files**
+(`MAX_USER_FILE_COUNT`) across the student's existing `StudyFile` rows plus the
+incoming batch, rejecting excess uploads before saving any rows or bytes.
+`save_attachments` repeats the quota check inside its transaction while holding
+a lock on the student's user row, so two simultaneous uploads cannot both slip
+past the limit; the second waits, sees the first's files, and is rejected with
+the same message. Files
 are saved together with their StudyFile and Attachment rows in a database
 transaction, creating the local Assignment on demand. If any write fails, all
 database writes roll back and cleanup attempts to delete every file already
@@ -188,14 +196,22 @@ upgrade if streaming becomes a constraint.
 Each card also has an accessible Remove link to `remove_attachment` (GET/POST
 `attachments/<attachment_id>/remove/`). GET shows the file name, a CSRF-protected
 Remove button, and a Cancel link to the assignment list. GET and Cancel change
-nothing. POST deletes only that Attachment row and redirects with **"File
-removed."** The Assignment, StudyFile, stored bytes, and other attachments remain;
-a repeated POST returns 404. Unsupported methods return 405. Both endpoints
+nothing. POST deletes the Attachment row inside a transaction and redirects with
+**"File removed."** If no other Attachment references that `StudyFile`, the
+`StudyFile` row is deleted as well, and a `post_delete` signal on `StudyFile`
+deletes the stored object via `transaction.on_commit` (logging storage errors
+without failing the request). If another attachment still references the
+`StudyFile`, the row and stored bytes are preserved. The same `post_delete`
+signal deletes stored objects after commit when a user account is deleted.
+A repeated POST returns 404. Unsupported methods return 405. Both endpoints
 require login and look up attachments by the signed-in user: another student's
 open, confirmation, or removal request returns 404.
 
-Removal leaves bytes in the bucket, counting against the **5 GB storage quota**,
-until a file-lifecycle decision is made. It does not reclaim storage.
+To sweep any leftover unreferenced objects (for example after a failed storage
+delete or interrupted upload), run `python manage.py cleanup_orphaned_uploads`.
+It walks `study_files/` via the Django Storage API and deletes only objects not
+referenced by any `StudyFile` row whose modified time is older than a 1-hour
+grace period.
 
 The request contracts are automated in `test_attachment_actions.py`, including
 ownership, exact downloads, header safety, missing/unavailable storage, CSRF,
@@ -234,5 +250,3 @@ is reached.
 - Uploading to assignments without dashboard cards is not supported.
 - Category choices and picker UX: issue #44; the field stays a free 50-character string.
 - Estimate fields on Assignment: issue #49.
-- Physical file deletion when a StudyFile row goes away: no delete logic exists
-  by design; unlinking preserves both the row and the stored bytes.

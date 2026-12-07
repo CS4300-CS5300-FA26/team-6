@@ -5,6 +5,10 @@
 <!-- Identify the assignment being updated. -->
 <h1>Edit Effort Estimate</h1>
 
+{% for message in messages %}
+    <p class="{{ message.tags }}" role="status">{{ message }}</p>
+{% endfor %}
+
 <h2>{{ assignment.title }}</h2>
 
 <!-- Show the current estimate when one already exists. -->

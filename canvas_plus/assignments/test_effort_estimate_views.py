@@ -6,6 +6,7 @@ from django.contrib.auth import get_user_model
 from django.urls import reverse
 from django.utils import timezone
 
+from ai_inference.exceptions import AIConfigurationError, AIProviderError
 from assignments.models import Assignment
 from study_plan.schema import EffortEstimate
 from unittest.mock import patch
@@ -474,4 +475,71 @@ def test_existing_assignment_gets_automatic_estimate_from_assignment_list(
     assert edit_response.context["form"]["estimated_effort_minutes"].value() == 90
     assert b"90 minutes" in edit_response.content
     assert Assignment.objects.filter(user=user, canvas_assignment_id=101).count() == 1
+    infer_mock.assert_called_once()
+
+
+@pytest.mark.django_db
+@patch("study_plan.effort_estimation.infer", side_effect=AIProviderError("Provider down"))
+def test_edit_effort_estimate_handles_ai_provider_error_and_allows_manual_save(
+    infer_mock, client
+):
+    """An AI provider outage shows a warning and still allows saving a manual estimate."""
+    user = get_user_model().objects.create_user(username="ai-provider-error-user")
+    assignment = Assignment.objects.create(
+        user=user,
+        canvas_course_id=42,
+        canvas_assignment_id=101,
+        title="Research Paper",
+        course="CS 4300",
+        due_date=timezone.now(),
+        description="Write a five-page research paper with academic sources.",
+    )
+    client.force_login(user)
+    edit_url = reverse("edit_effort_estimate", args=[42, 101])
+
+    response = client.get(edit_url)
+
+    assert response.status_code == 200
+    assert (
+        b"Automatic estimate is unavailable right now. Enter your own estimate below."
+        in response.content
+    )
+    assert b'name="estimated_effort_minutes"' in response.content
+    infer_mock.assert_called_once()
+
+    post_response = client.post(edit_url, {"estimated_effort_minutes": 75})
+
+    assert post_response.status_code == 302
+    assignment.refresh_from_db()
+    assert assignment.estimated_effort_minutes == 75
+    assert assignment.effort_estimate_source == "manual"
+
+
+@pytest.mark.django_db
+@patch(
+    "study_plan.effort_estimation.infer",
+    side_effect=AIConfigurationError("OPENAI_API_KEY is not configured."),
+)
+def test_edit_effort_estimate_handles_ai_configuration_error(infer_mock, client):
+    """Missing AI configuration shows a warning and renders the manual entry form."""
+    user = get_user_model().objects.create_user(username="ai-config-error-user")
+    Assignment.objects.create(
+        user=user,
+        canvas_course_id=42,
+        canvas_assignment_id=102,
+        title="Lab Report",
+        course="CS 4300",
+        due_date=timezone.now(),
+        description="Summarize the experiment results and include graphs.",
+    )
+    client.force_login(user)
+
+    response = client.get(reverse("edit_effort_estimate", args=[42, 102]))
+
+    assert response.status_code == 200
+    assert (
+        b"Automatic estimate is unavailable right now. Enter your own estimate below."
+        in response.content
+    )
+    assert b'name="estimated_effort_minutes"' in response.content
     infer_mock.assert_called_once()

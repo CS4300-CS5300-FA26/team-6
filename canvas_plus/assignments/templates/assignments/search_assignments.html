@@ -18,8 +18,10 @@
     <button type="submit">Search</button>
   </form>
 
-  {# Display instructions when no search term has been entered. #}
-  {% if not search_term %}
+  {% if search_error %}
+    <p role="status">{{ search_error }}</p>
+
+  {% elif not search_term %}
     <p>Enter a search term</p>
 
   {# Display a message when no matching content is found. #}
