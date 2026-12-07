@@ -353,6 +353,7 @@ def remove_attachment(request, attachment_id):
 def edit_effort_estimate(request, course_id, assignment_id):
     """Allow a student to set or update an assignment effort estimate."""
 
+    quota_reached = None
     quota_status_unavailable = False
 
     if request.method == "OPTIONS":
@@ -459,6 +460,7 @@ def edit_effort_estimate(request, course_id, assignment_id):
                     "Automatic estimation is temporarily unavailable because usage could not be verified.",
                 )
                 form = EffortEstimateForm(instance=local_assignment)
+                quota_reached = True
                 quota_status_unavailable = True
             else:
                 if not quota_reserved:
@@ -467,7 +469,7 @@ def edit_effort_estimate(request, course_id, assignment_id):
                         "Automatic estimation limit reached. Please try again later or enter an estimate manually.",
                     )
                     form = EffortEstimateForm(instance=local_assignment)
-                    quota_status_unavailable = True
+                    quota_reached = True
                 else:
                     if local_assignment is None:
                         local_assignment = Assignment(
@@ -504,7 +506,6 @@ def edit_effort_estimate(request, course_id, assignment_id):
                         local_assignment.effort_estimate_source
                     )
                     form = EffortEstimateForm(instance=local_assignment)
-                    quota_reached, quota_status_unavailable = ai_call_quota_status(request.user)
         else:
             # Unknown actions cannot trigger AI or mutate estimate data.
             form = EffortEstimateForm(
@@ -531,10 +532,8 @@ def edit_effort_estimate(request, course_id, assignment_id):
         else:
             form = EffortEstimateForm()
 
-    if not quota_status_unavailable:
+    if quota_reached is None:
         quota_reached, quota_status_unavailable = ai_call_quota_status(request.user)
-    else:
-        quota_reached = True
 
     # Display the manual effort-estimate form.
     return render(

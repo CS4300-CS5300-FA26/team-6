@@ -4,6 +4,7 @@ import pytest
 
 from django.contrib.auth import get_user_model
 from django.contrib.messages import get_messages
+from django.db import DatabaseError
 from django.urls import reverse
 from django.utils import timezone
 
@@ -648,15 +649,33 @@ def test_automatic_estimation_quota_allows_twenty_and_blocks_twenty_first(
     }
 
     responses = []
-    for index in range(21):
+    for index in range(20):
         responses.append(client.post(
             reverse("edit_effort_estimate", args=[42, 3000 + index]),
             {"action": "automatic"},
         ))
+    with patch("assignments.views.ai_call_quota_status", side_effect=AssertionError(
+        "A rejected reservation already established the quota status"
+    )) as quota_status_mock:
+        responses.append(client.post(
+            reverse("edit_effort_estimate", args=[42, 3020]),
+            {"action": "automatic"},
+        ))
 
     assert estimate_mock.call_count == 20
-    assert responses[20].status_code in (200, 429)
-    assert b"limit" in responses[20].content.lower() or b"quota" in responses[20].content.lower()
+    quota_status_mock.assert_not_called()
+    assert responses[18].context["quota_reached"] is False
+    assert responses[18].context["quota_status_unavailable"] is False
+    assert responses[19].status_code == 200
+    assert responses[19].context["quota_reached"] is True
+    assert responses[19].context["quota_status_unavailable"] is False
+    assert responses[20].status_code == 200
+    assert responses[20].context["quota_reached"] is True
+    assert responses[20].context["quota_status_unavailable"] is False
+    assert b"Automatic estimation limit reached" in responses[20].content
+    assert b"could not be verified" not in responses[20].content
+    assert b'name="action" value="automatic" formnovalidate disabled' in responses[20].content
+    assert b'name="action" value="manual"' in responses[20].content
 
 
 @pytest.mark.django_db
@@ -1067,6 +1086,51 @@ def test_quota_database_failure_prevents_inference(
     estimate_mock.assert_not_called()
     assert any("temporarily unavailable" in str(message).lower() for message in get_messages(response.wsgi_request))
     assert b"Save Estimate" in response.content
+    assert response.context["quota_reached"] is True
+    assert response.context["quota_status_unavailable"] is True
+    assert b"could not be verified" in response.content
+    assert b"Automatic estimation limit reached" not in response.content
+    assert b'name="action" value="automatic" formnovalidate disabled' in response.content
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("method", ["get", "post"])
+@patch("assignments.views.estimate_and_save_assignment_effort")
+def test_quota_database_error_renders_unavailable_without_limit_claim(
+    estimate_mock, method, client,
+):
+    """Database errors disable automatic estimation without claiming a limit."""
+    user = get_user_model().objects.create_user(username="quota-database-error")
+    assignment = Assignment.objects.create(
+        user=user,
+        canvas_course_id=42,
+        canvas_assignment_id=7005,
+        title="Quota Database Error Assignment",
+        course="CS 4300",
+        due_date=timezone.now(),
+        estimated_effort_minutes=60,
+        effort_estimate_source="manual",
+    )
+    client.force_login(user)
+    url = reverse("edit_effort_estimate", args=[42, 7005])
+
+    with patch.object(EffortEstimateAICall.objects, "filter", side_effect=DatabaseError):
+        if method == "post":
+            response = client.post(url, {"action": "automatic"})
+        else:
+            response = client.get(url)
+
+    assert response.status_code == 200
+    assert response.context["quota_reached"] is True
+    assert response.context["quota_status_unavailable"] is True
+    assert b"could not be verified" in response.content
+    assert b"Automatic estimation limit reached" not in response.content
+    assert b'name="action" value="automatic" formnovalidate disabled' in response.content
+    assert b'name="action" value="manual"' in response.content
+    estimate_mock.assert_not_called()
+    assignment.refresh_from_db()
+    assert assignment.estimated_effort_minutes == 60
+    assert assignment.effort_estimate_source == "manual"
 
 
 @pytest.mark.django_db
