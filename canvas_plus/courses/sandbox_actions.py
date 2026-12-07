@@ -204,11 +204,12 @@ def _with_sent_weights(sandbox, data):
 
     A weight box waits 0.3 s before sending, and every click sends the boxes too, so a click
     in that pause keeps the new weight. One that isn't valid stops the click and says why,
-    since the click's redraw could remove the box before it explains.
+    since the click's redraw could remove the box before it explains; the valid ones are
+    still kept.
     """
     if not sandbox.weighted:
         return sandbox
-    categories = []
+    categories, refused = [], None
     for category in sandbox.categories:
         value = data.get(f"weight-{category.id}")
         if value is None:  # a request without the boxes, like a test's or Behave's
@@ -216,11 +217,17 @@ def _with_sent_weights(sandbox, data):
             continue
         try:
             weight = WeightField().clean(value)
-        except forms.ValidationError as error:
-            raise _edit_problem(category, WEIGHT_PROBLEM) from error
+        except forms.ValidationError:
+            refused = refused or _edit_problem(category, WEIGHT_PROBLEM)
+            categories.append(category)
+            continue
         categories.append(category if weight == category.weight
                           else replace(category, weight=weight))
-    return replace(sandbox, categories=categories)
+    weighted = replace(sandbox, categories=categories)
+    if refused:
+        refused.sandbox = weighted
+        raise refused
+    return weighted
 
 
 def adjusted(starting, current, action, data):
