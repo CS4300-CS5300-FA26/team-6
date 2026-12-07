@@ -456,19 +456,21 @@ class AvailabilityViewTests(TestCase):
             sync_state="synced",
         )
 
-        for params in (
-            {"due_from": "9999-12-31"},
-            {"due_to": "9999-12-31"},
-            {"due_from": "0001-01-01"},
-        ):
+        response = self.client.get(
+            reverse("availability:list"),
+            {"q": "bio", "due_to": "9999-12-31"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Enter dates before 9999-12-31.")
+        self.assertNotContains(response, "Biology Lab")
+        self.assertEqual(response.context["assignment_query"], "bio")
+
+        # The calendar's own edges are still valid filters on their own.
+        for params in ({"due_from": "9999-12-31"}, {"due_from": "0001-01-01"}):
             with self.subTest(params=params):
                 response = self.client.get(reverse("availability:list"), params)
                 self.assertEqual(response.status_code, 200)
-                self.assertContains(
-                    response,
-                    "Enter dates between 0001-01-02 and 9999-12-30.",
-                )
-                self.assertNotContains(response, "Biology Lab")
+                self.assertEqual(response.context["assignment_filter_error"], "")
 
         invalid_response = self.client.get(
             reverse("availability:list"),

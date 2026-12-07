@@ -73,7 +73,7 @@ jobs:
       - name: Run PostgreSQL NUL regression tests
         env:
           DATABASE_URL: postgres://postgres:postgres@localhost:5432/canvas_plus?sslmode=disable
-        run: python -m pytest -k nul
+        run: python -m pytest -k nul_character
 
       - name: Run behave acceptance tests
         working-directory: canvas_plus

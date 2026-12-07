@@ -66,14 +66,15 @@ def availability_list(request):
     raw_due_from = request.GET.get("due_from")
     raw_due_to = request.GET.get("due_to")
     date_filter_submitted = raw_due_from is not None or raw_due_to is not None
-    query = ""
-    course = ""
     no_due_date = False
     assignment_filter_error = ""
+    form_valid = filter_form.is_valid()
+    # Fields that passed validation stay in cleaned_data, so the filter box
+    # keeps what the student typed when only another field was rejected.
+    query = filter_form.cleaned_data.get("q", "")
+    course = filter_form.cleaned_data.get("course", "")
 
-    if filter_form.is_valid():
-        query = filter_form.cleaned_data["q"]
-        course = filter_form.cleaned_data["course"]
+    if form_valid:
         no_due_date = filter_form.cleaned_data["no_due_date"] == "1"
 
         if query:
