@@ -312,6 +312,21 @@ class EditCategoryTests(CategoryTestCase):
         response = self.post({"action": "category_off-2"})
         self.assertIn("Weight 50%", self.category(response, "Exams").get_text(" "))
 
+    def test_a_canvas_weight_i_couldnt_type_doesnt_stop_clicks(self, _list_courses):
+        """Canvas can set a weight like 33.333 or 150 that a box would refuse, and every click
+        sends the weight boxes, so a box still showing the weight in use is left alone."""
+        for weight, shown in ((33.333, "33.333"), (150, "150")):
+            with self.subTest(weight=weight):
+                self.canvas_groups.return_value = [{**GROUPS[0], "group_weight": weight},
+                                                   GROUPS[1]]
+                page = self.client.get(self.url)
+
+                response = self.click(page, "category_off-2")
+
+                self.assertEqual(alerts(BeautifulSoup(response.content, "html.parser")), [])
+                self.assertIn("is-off", self.category(response, "Homework")["class"])
+                self.assertEqual(self.box(response, "weight-1")["value"], shown)
+
     def test_a_bad_weight_keeps_the_good_ones_sent_with_it(self, _list_courses):
         """A bad weight stops the click and says why, but other weights sent with it that are
         good are kept, whichever box comes first."""
