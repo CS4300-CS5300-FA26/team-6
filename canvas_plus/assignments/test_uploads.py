@@ -21,14 +21,17 @@ from accounts.canvas_client import CanvasAPIError, CanvasAuthenticationError
 from accounts.models import CanvasConnection
 from assignments.models import Assignment, Attachment, StudyFile
 from assignments.test_models import MediaRootTestCase, make_user, upload
+from assignments.uploads import MAX_USER_FILE_COUNT, MAX_USER_STORAGE_BYTES
 
 
 @pytest.mark.unit
+@pytest.mark.django_db
 @pytest.mark.parametrize("sizes", [(26_214_399,), (26_214_400,), (13_107_200, 13_107_200)])
 def test_batch_accepts_up_to_binary_limit(sizes):
     """Given at most 25 MiB total, validation accepts size-only file stubs."""
     uploads = import_module("assignments.uploads")
-    uploads.validate_batch([SimpleNamespace(size=size) for size in sizes])
+    user = make_user("batch-limit-student")
+    uploads.validate_batch(user, [SimpleNamespace(size=size) for size in sizes])
 
 
 @pytest.mark.unit
@@ -41,7 +44,7 @@ def test_batch_rejects_excess_total_or_empty_input(sizes, message):
     """Given an oversized or empty batch, report the contract's exact message."""
     uploads = import_module("assignments.uploads")
     with pytest.raises(ValidationError) as caught:
-        uploads.validate_batch([SimpleNamespace(size=size) for size in sizes])
+        uploads.validate_batch(SimpleNamespace(pk=1), [SimpleNamespace(size=size) for size in sizes])
     assert caught.value.messages == [message]
 
 
@@ -274,3 +277,84 @@ class AttachmentUploadTests(MediaRootTestCase):
         self.assertIn("my-essay-notes.txt", essay.get_text())
         self.assertNotIn("my-project-notes.txt", essay.get_text())
         self.assertEqual(Assignment.objects.count(), 3)
+
+    def test_storage_limit_rejects_excess_without_saving_rows_or_files(self):
+        """A batch pushing the student over 250 MiB is rejected with no new rows or bytes."""
+        StudyFile.objects.create(
+            user=self.user,
+            file=f"study_files/{self.user.pk}/existing.bin",
+            original_name="existing.bin",
+            size=MAX_USER_STORAGE_BYTES - 5,
+        )
+        response = self.post_batch([SimpleUploadedFile("too-much.txt", b"123456")])
+        self.assert_redirect_message(
+            response,
+            "Upload would exceed your 250 MB storage limit. Remove some files and try again.",
+        )
+        self.assertEqual(StudyFile.objects.count(), 1)
+        self.assertEqual(Attachment.objects.count(), 0)
+        self.assertEqual(Assignment.objects.count(), 0)
+        self.assertEqual([path for path in Path(self.media_root).rglob("*") if path.is_file()], [])
+
+    def test_storage_limit_accepts_batch_exactly_at_limit(self):
+        """A batch landing exactly on the 250 MiB boundary is accepted."""
+        StudyFile.objects.create(
+            user=self.user,
+            file=f"study_files/{self.user.pk}/existing.bin",
+            original_name="existing.bin",
+            size=MAX_USER_STORAGE_BYTES - 5,
+        )
+        response = self.post_batch([SimpleUploadedFile("exact.txt", b"12345")])
+        self.assertRedirects(response, reverse("assignment_list"))
+        self.assertEqual(StudyFile.objects.count(), 2)
+        self.assertEqual(Attachment.objects.count(), 1)
+
+    def test_file_count_limit_rejects_excess_without_saving_rows_or_files(self):
+        """A batch pushing the student over 100 files is rejected with no new rows or bytes."""
+        StudyFile.objects.bulk_create([
+            StudyFile(
+                user=self.user,
+                file=f"study_files/{self.user.pk}/existing-{index}.txt",
+                original_name=f"existing-{index}.txt",
+                size=1,
+            )
+            for index in range(MAX_USER_FILE_COUNT)
+        ])
+        response = self.post_batch([SimpleUploadedFile("one-too-many.txt", b"x")])
+        self.assert_redirect_message(
+            response,
+            "Upload would exceed your 100-file limit. Remove some files and try again.",
+        )
+        self.assertEqual(StudyFile.objects.count(), MAX_USER_FILE_COUNT)
+        self.assertEqual(Attachment.objects.count(), 0)
+        self.assertEqual(Assignment.objects.count(), 0)
+        self.assertEqual([path for path in Path(self.media_root).rglob("*") if path.is_file()], [])
+
+    def test_file_count_limit_accepts_batch_exactly_at_limit_and_ignores_other_users(self):
+        """A batch landing exactly on 100 files succeeds even when another student is at quota."""
+        other = make_user("other-quota-student")
+        StudyFile.objects.bulk_create([
+            StudyFile(
+                user=other,
+                file=f"study_files/{other.pk}/other-{index}.txt",
+                original_name=f"other-{index}.txt",
+                size=MAX_USER_STORAGE_BYTES // MAX_USER_FILE_COUNT,
+            )
+            for index in range(MAX_USER_FILE_COUNT)
+        ])
+        StudyFile.objects.bulk_create([
+            StudyFile(
+                user=self.user,
+                file=f"study_files/{self.user.pk}/existing-{index}.txt",
+                original_name=f"existing-{index}.txt",
+                size=1,
+            )
+            for index in range(MAX_USER_FILE_COUNT - 2)
+        ])
+        response = self.post_batch([
+            SimpleUploadedFile("ninety-nine.txt", b"a"),
+            SimpleUploadedFile("hundred.txt", b"b"),
+        ])
+        self.assertRedirects(response, reverse("assignment_list"))
+        self.assertEqual(StudyFile.objects.filter(user=self.user).count(), MAX_USER_FILE_COUNT)
+        self.assertEqual(Attachment.objects.filter(user=self.user).count(), 2)

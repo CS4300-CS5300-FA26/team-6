@@ -279,7 +279,7 @@ def upload_attachments(request, course_id, assignment_id):
     """Attach a validated file batch to the student's live Canvas assignment."""
     files = request.FILES.getlist("files")
     try:
-        validate_batch(files)
+        validate_batch(request.user, files)
     except ValidationError as error:
         messages.error(request, error.messages[0])
         return redirect("assignment_list")

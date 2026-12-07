@@ -1,8 +1,10 @@
 """Validating, saving, and cleaning up student file attachments."""
 import logging
 
-from django.db import transaction
 from django.core.exceptions import ValidationError
+from django.db import transaction
+from django.db.models import Count, Sum
+from django.db.models.functions import Coalesce
 
 from .models import Assignment, Attachment, StudyFile
 
@@ -12,14 +14,33 @@ logger = logging.getLogger(__name__)
 # OS shows as 25 MB or less. macOS Finder uses decimal units and may therefore
 # show an accepted file as up to 26.2 MB, which is accepted deliberately.
 MAX_UPLOAD_BATCH_BYTES = 25 * 1024 * 1024
+MAX_USER_STORAGE_BYTES = 250 * 1024 * 1024
+MAX_USER_FILE_COUNT = 100
 
 
-def validate_batch(files):
-    """Reject an empty batch or one whose combined size exceeds the limit."""
+def validate_batch(user, files):
+    """Reject an empty batch, one over 25 MiB, or one exceeding the student's quotas."""
     if not files:
         raise ValidationError("Choose at least one file to upload.")
-    if sum(item.size for item in files) > MAX_UPLOAD_BATCH_BYTES:
+    batch_bytes = sum(item.size for item in files)
+    if batch_bytes > MAX_UPLOAD_BATCH_BYTES:
         raise ValidationError("File batch exceeds 25 MB limit")
+    # ponytail: Quota check runs before the save transaction, so two concurrent
+    # uploads can both pass; upgrade path is re-checking under a user row lock
+    # in save_attachments.
+    # Django supplies model managers dynamically.
+    usage = StudyFile.objects.filter(user=user).aggregate(  # pylint: disable=no-member
+        total_bytes=Coalesce(Sum("size"), 0),
+        file_count=Count("id"),
+    )
+    if usage["file_count"] + len(files) > MAX_USER_FILE_COUNT:
+        raise ValidationError(
+            "Upload would exceed your 100-file limit. Remove some files and try again."
+        )
+    if usage["total_bytes"] + batch_bytes > MAX_USER_STORAGE_BYTES:
+        raise ValidationError(
+            "Upload would exceed your 250 MB storage limit. Remove some files and try again."
+        )
 
 
 def save_attachments(user, canvas_assignment, files):
