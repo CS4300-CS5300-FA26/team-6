@@ -469,6 +469,10 @@ def test_safe_and_unsupported_methods_on_effort_page(
 
     options_response = client.options(edit_url)
     assert options_response.status_code == 200
+    assert set(options_response.headers["Allow"].split(", ")) == {
+        "GET", "POST", "HEAD", "OPTIONS",
+    }
+    assert options_response.content == b""
 
     assert not Assignment.objects.filter(
         user=user,
@@ -508,6 +512,38 @@ def test_safe_and_unsupported_methods_on_effort_page(
     ).exists()
     estimate_mock.assert_not_called()
     infer_mock.assert_not_called()
+
+
+@pytest.mark.django_db
+@patch("assignments.views.load_canvas_context")
+def test_head_matches_get_for_existing_and_missing_assignments(load_mock, client):
+    """HEAD has GET's status and representation headers, without a body."""
+    user = get_user_model().objects.create_user(username="head-owner")
+    client.force_login(user)
+    Assignment.objects.create(
+        user=user,
+        canvas_course_id=42,
+        canvas_assignment_id=103,
+        title="Existing Assignment",
+        course="CS4300",
+        due_date=timezone.now(),
+    )
+    load_mock.return_value = {
+        "assignments": [],
+        "assignments_unavailable": False,
+    }
+
+    for assignment_id, expected_status in ((103, 200), (104, 404)):
+        edit_url = reverse("edit_effort_estimate", args=[42, assignment_id])
+        get_response = client.get(edit_url)
+        head_response = client.head(edit_url)
+
+        assert get_response.status_code == head_response.status_code == expected_status
+        assert head_response.headers["Content-Type"] == get_response.headers["Content-Type"]
+        assert head_response.content == b""
+
+    assert not Assignment.objects.filter(user=user, canvas_assignment_id=104).exists()
+
 
 @pytest.mark.django_db
 @patch("assignments.views.estimate_and_save_assignment_effort")
