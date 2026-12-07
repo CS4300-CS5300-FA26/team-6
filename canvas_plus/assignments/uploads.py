@@ -1,4 +1,5 @@
-"""Validating a batch of student files before any of it is saved."""
+"""Validating, saving, and cleaning up student file attachments."""
+from functools import partial
 import logging
 
 from django.db import transaction
@@ -59,3 +60,28 @@ def save_attachments(user, canvas_assignment, files):
             except Exception:  # pylint: disable=broad-exception-caught
                 logger.exception("Unable to remove stored file from failed attachment batch")
         raise
+
+
+def _delete_stored_object(storage, name):
+    """Best-effort deletion of a stored upload after its DB transaction commits."""
+    if not name:
+        return
+    try:
+        storage.delete(name)
+    # Storage backends raise provider-specific errors beyond OSError.
+    except Exception:  # pylint: disable=broad-exception-caught
+        logger.exception("Unable to delete stored file %s", name)
+
+
+def remove_attachment(attachment):
+    """Unlink an attachment, deleting its StudyFile and stored bytes if unreferenced."""
+    # Django supplies model managers dynamically.
+    # pylint: disable=no-member
+    with transaction.atomic():
+        study_file = StudyFile.objects.select_for_update().get(pk=attachment.study_file_id)
+        attachment.delete()
+        if not Attachment.objects.filter(study_file_id=study_file.pk).exists():
+            storage = study_file.file.storage
+            stored_name = study_file.file.name
+            study_file.delete()
+            transaction.on_commit(partial(_delete_stored_object, storage, stored_name))

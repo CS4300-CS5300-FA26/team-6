@@ -8,16 +8,18 @@ from unittest.mock import Mock, patch
 import pytest
 from bs4 import BeautifulSoup
 from django.contrib.messages import get_messages
+from django.db import transaction
 from django.test import Client
 from django.urls import reverse
 
 from assignments.models import Assignment, Attachment, StudyFile
 from assignments.test_models import MediaRootTestCase, make_user, upload
+from assignments.uploads import remove_attachment as remove_attachment_record
 
 
 @pytest.mark.integration
 class AttachmentActionTests(MediaRootTestCase):
-    """As a student, manage linked files without exposing or deleting stored files."""
+    """As a student, manage linked files privately and clean up unreferenced uploads."""
 
     def setUp(self):
         """Use real requests and temporary storage with Canvas context faked."""
@@ -138,13 +140,19 @@ class AttachmentActionTests(MediaRootTestCase):
         self.assertEqual(self.client.delete(self.url("remove_attachment")).status_code, 405)
         self.assertTrue(Attachment.objects.filter(pk=self.attachment.pk).exists())
 
-    def test_remove_one_preserves_other_links_and_stored_file(self):
-        """POST unlinks only the target, preserves bytes, and cannot be repeated."""
+    def test_remove_last_link_deletes_study_file_and_stored_bytes_after_commit(self):
+        """POST removing the last link deletes its StudyFile and bytes on commit, keeping others."""
+        other_files = []
         for name in ("rubric.pdf", "lecture.txt"):
+            other_file = upload(self.user, name)
+            other_files.append(other_file)
             Attachment.objects.create(user=self.user, assignment=self.assignment,
-                                      study_file=upload(self.user, name))
+                                      study_file=other_file)
+        stored_path = Path(self.study_file.file.path)
         url = self.url("remove_attachment")
-        response = self.client.post(url)
+        with self.captureOnCommitCallbacks(execute=True) as callbacks:
+            response = self.client.post(url)
+        self.assertEqual(len(callbacks), 1)
         self.assertRedirects(response, reverse("assignment_list"))
         self.assertEqual([str(item) for item in get_messages(response.wsgi_request)],
                          ["File removed."])
@@ -153,11 +161,69 @@ class AttachmentActionTests(MediaRootTestCase):
         self.assertContains(page, "rubric.pdf")
         self.assertContains(page, "lecture.txt")
         self.assertEqual(Attachment.objects.count(), 2)
-        self.assertEqual(StudyFile.objects.count(), 3)
-        self.assertTrue(StudyFile.objects.filter(pk=self.study_file.pk).exists())
+        self.assertEqual(StudyFile.objects.count(), 2)
+        self.assertFalse(StudyFile.objects.filter(pk=self.study_file.pk).exists())
         self.assertTrue(Assignment.objects.filter(pk=self.assignment.pk).exists())
-        self.assertEqual(Path(self.study_file.file.path).read_bytes(), b"tiny study file")
+        self.assertFalse(stored_path.exists())
+        for other_file in other_files:
+            self.assertTrue(Path(other_file.file.path).exists())
         self.assertEqual(self.client.post(url).status_code, 404)
+
+    def test_remove_one_of_two_links_preserves_other_link_and_stored_file(self):
+        """When another assignment links the same StudyFile, removing one keeps row and bytes."""
+        other_assignment = Assignment.objects.create(
+            user=self.user, canvas_course_id=42, canvas_assignment_id=102,
+            title="Essay", course="CS 4300",
+        )
+        other_attachment = Attachment.objects.create(
+            user=self.user, assignment=other_assignment, study_file=self.study_file,
+        )
+        stored_path = Path(self.study_file.file.path)
+        with self.captureOnCommitCallbacks(execute=True) as callbacks:
+            response = self.client.post(self.url("remove_attachment"))
+        self.assertEqual(callbacks, [])
+        self.assertRedirects(response, reverse("assignment_list"))
+        self.assertFalse(Attachment.objects.filter(pk=self.attachment.pk).exists())
+        self.assertTrue(Attachment.objects.filter(pk=other_attachment.pk).exists())
+        self.assertTrue(StudyFile.objects.filter(pk=self.study_file.pk).exists())
+        self.assertEqual(stored_path.read_bytes(), b"tiny study file")
+
+    def test_remove_last_link_defers_storage_delete_until_commit_and_keeps_bytes_on_rollback(self):
+        """Stored bytes stay until commit and survive if the surrounding transaction rolls back."""
+        attachment_pk = self.attachment.pk
+        study_file_pk = self.study_file.pk
+        stored_path = Path(self.study_file.file.path)
+        with self.captureOnCommitCallbacks(execute=False) as callbacks:
+            with self.assertRaises(RuntimeError):
+                with transaction.atomic():
+                    remove_attachment_record(self.attachment)
+                    self.assertTrue(stored_path.exists())
+                    raise RuntimeError("Force rollback")
+        self.assertEqual(callbacks, [])
+        self.assertTrue(Attachment.objects.filter(pk=attachment_pk).exists())
+        self.assertTrue(StudyFile.objects.filter(pk=study_file_pk).exists())
+        self.assertTrue(stored_path.exists())
+
+        restored = Attachment.objects.get(pk=attachment_pk)
+        with self.captureOnCommitCallbacks(execute=False) as callbacks:
+            remove_attachment_record(restored)
+            self.assertTrue(stored_path.exists())
+        self.assertEqual(len(callbacks), 1)
+        callbacks[0]()
+        self.assertFalse(stored_path.exists())
+
+    def test_remove_last_link_logs_storage_delete_failure_without_failing(self):
+        """A storage deletion error after commit is logged and does not break removal."""
+        storage = self.study_file.file.storage
+        with patch.object(storage, "delete", side_effect=RuntimeError("Storage down")):
+            with self.assertLogs("assignments.uploads", level="ERROR"):
+                with self.captureOnCommitCallbacks(execute=True):
+                    response = self.client.post(self.url("remove_attachment"))
+        self.assertRedirects(response, reverse("assignment_list"))
+        self.assertEqual([str(item) for item in get_messages(response.wsgi_request)],
+                         ["File removed."])
+        self.assertFalse(Attachment.objects.filter(pk=self.attachment.pk).exists())
+        self.assertFalse(StudyFile.objects.filter(pk=self.study_file.pk).exists())
 
     def test_card_links_have_accessible_names_without_repeating_filename(self):
         """Each card offers an open link and a Remove link labelled with that file."""

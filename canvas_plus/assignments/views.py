@@ -29,7 +29,11 @@ from .grades import RECENT_WINDOW, recent_grades
 from .models import Attachment, Assignment
 from .priority import priority
 from .sync import sync_canvas_assignments_if_needed
-from .uploads import save_attachments, validate_batch
+from .uploads import (
+    remove_attachment as remove_attachment_record,
+    save_attachments,
+    validate_batch,
+)
 from .week import this_week_context
 from .forms import EffortEstimateForm 
 from study_plan.effort_estimation import estimate_and_save_assignment_effort
@@ -333,10 +337,10 @@ def open_attachment(request, attachment_id):
 @login_required
 @require_http_methods(["GET", "POST"])
 def remove_attachment(request, attachment_id):
-    """Confirm removal, then unlink only the student's chosen attachment."""
+    """Confirm removal, then unlink the attachment and clean up unreferenced files."""
     attachment = get_object_or_404(Attachment, pk=attachment_id, user=request.user)
     if request.method == "POST":
-        attachment.delete()
+        remove_attachment_record(attachment)
         messages.success(request, "File removed.")
         return redirect("assignment_list")
     return render(request, "assignments/remove_attachment.html", {"attachment": attachment})
