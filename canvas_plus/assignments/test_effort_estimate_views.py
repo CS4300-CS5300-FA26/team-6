@@ -1134,10 +1134,10 @@ def test_quota_database_error_renders_unavailable_without_limit_claim(
 
 
 @pytest.mark.django_db
-@patch("assignments.views.estimate_and_save_assignment_effort")
+@patch("study_plan.effort_estimation.infer")
 @patch("assignments.views.load_canvas_context")
 def test_handled_ai_inference_error_leaves_manual_fallback(
-    load_canvas_context_mock, estimate_mock, client,
+    load_canvas_context_mock, infer_mock, client,
 ):
     """Handled inference failures leave a local row and manual form available."""
     from ai_inference.exceptions import AIProviderError
@@ -1160,7 +1160,7 @@ def test_handled_ai_inference_error_leaves_manual_fallback(
         "assignments_unavailable": False,
         "assignments_unavailable_message": "",
     }
-    estimate_mock.side_effect = AIProviderError("provider unavailable")
+    infer_mock.side_effect = AIProviderError("provider unavailable")
 
     response = client.post(
         reverse("edit_effort_estimate", args=[42, 7004]),
@@ -1175,6 +1175,153 @@ def test_handled_ai_inference_error_leaves_manual_fallback(
     assert response.status_code == 200
     assert assignment.estimated_effort_minutes is None
     assert assignment.effort_estimate_source is None
-    estimate_mock.assert_called_once()
+    infer_mock.assert_called_once()
+    assert EffortEstimateAICall.objects.filter(user=user).count() == 1
     assert any("Automatic estimation is unavailable" in str(message) for message in get_messages(response.wsgi_request))
     assert b"Save Estimate" in response.content
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("has_local_assignment", [False, True], ids=["canvas-snapshot", "local-assignment"])
+@pytest.mark.parametrize(
+    ("missing_field", "field_value"),
+    [
+        ("title", None),
+        ("title", ""),
+        ("title", "   "),
+        ("description", None),
+        ("description", ""),
+        ("description", "   "),
+        ("due_date", None),
+    ],
+    ids=[
+        "missing-title", "empty-title", "whitespace-title",
+        "missing-description", "empty-description", "whitespace-description",
+        "missing-due-date",
+    ],
+)
+@patch("study_plan.effort_estimation.infer")
+@patch("assignments.views.load_canvas_context")
+def test_automatic_post_insufficient_information_does_not_spend_quota(
+    load_canvas_context_mock, infer_mock, client, has_local_assignment,
+    missing_field, field_value,
+):
+    """Insufficient assignment details leave quota and estimates untouched."""
+    user = get_user_model().objects.create_user(username="insufficient-info-owner")
+    client.force_login(user)
+    assignment_id = 7100
+    title = "Research Paper"
+    description = "Write a paper using academic sources."
+    due_date = timezone.now()
+    if missing_field == "title":
+        title = field_value or ""
+    elif missing_field == "description":
+        description = field_value
+    else:
+        due_date = None
+
+    if has_local_assignment:
+        assignment = Assignment.objects.create(
+            user=user,
+            canvas_course_id=42,
+            canvas_assignment_id=assignment_id,
+            title=title,
+            course="CS 4300",
+            due_date=due_date,
+            description=description,
+            estimated_effort_minutes=75,
+            effort_estimate_source="manual",
+        )
+    else:
+        canvas_assignment = {
+            "canvas_assignment_id": assignment_id,
+            "canvas_course_id": 42,
+            "title": title,
+            "course_name": "CS 4300",
+            "due_date": due_date,
+            "submitted": False,
+            "priority": "Normal",
+            "description": description,
+        }
+        load_canvas_context_mock.return_value = {
+            "assignments": [canvas_assignment],
+            "canvas_connection_expired": False,
+            "canvas_connection_missing": False,
+            "assignments_unavailable": False,
+            "assignments_unavailable_message": "",
+        }
+
+    response = client.post(
+        reverse("edit_effort_estimate", args=[42, assignment_id]),
+        {"action": "automatic"},
+    )
+
+    assert response.status_code == 200
+    infer_mock.assert_not_called()
+    assert EffortEstimateAICall.objects.filter(user=user).count() == 0
+    assert b"Save Estimate" in response.content
+    if has_local_assignment:
+        assignment.refresh_from_db()
+        assert assignment.estimated_effort_minutes == 75
+        assert assignment.effort_estimate_source == "manual"
+        assert Assignment.objects.filter(pk=assignment.pk).count() == 1
+    else:
+        assert not Assignment.objects.filter(
+            user=user,
+            canvas_course_id=42,
+            canvas_assignment_id=assignment_id,
+        ).exists()
+
+
+@pytest.mark.django_db
+@patch("study_plan.effort_estimation.infer")
+@patch("assignments.views.load_canvas_context")
+def test_successful_automatic_post_redirect_and_refresh_do_not_repeat_inference(
+    load_canvas_context_mock, infer_mock, client,
+):
+    """A saved automatic estimate survives redirect and refresh without re-inference."""
+    user = get_user_model().objects.create_user(username="automatic-success-owner")
+    client.force_login(user)
+    load_canvas_context_mock.return_value = {
+        "assignments": [{
+            "canvas_assignment_id": 7200,
+            "canvas_course_id": 42,
+            "title": "Research Paper",
+            "course_name": "CS 4300",
+            "due_date": timezone.now(),
+            "submitted": False,
+            "priority": "Normal",
+            "description": "Write a paper using academic sources.",
+        }],
+        "canvas_connection_expired": False,
+        "canvas_connection_missing": False,
+        "assignments_unavailable": False,
+        "assignments_unavailable_message": "",
+    }
+    infer_mock.return_value = EffortEstimate(
+        estimated_minutes=90,
+        reason="Research and writing require focused work.",
+    )
+    edit_url = reverse("edit_effort_estimate", args=[42, 7200])
+
+    response = client.post(edit_url, {"action": "automatic"})
+
+    assignment = Assignment.objects.get(
+        user=user,
+        canvas_course_id=42,
+        canvas_assignment_id=7200,
+    )
+    assert assignment.estimated_effort_minutes == 90
+    assert assignment.effort_estimate_source == "automatic"
+    infer_mock.assert_called_once()
+    assert EffortEstimateAICall.objects.filter(user=user).count() == 1
+    assert response.status_code == 302
+
+    followed_response = client.get(response.url)
+
+    assignment.refresh_from_db()
+    assert followed_response.status_code == 200
+    assert assignment.estimated_effort_minutes == 90
+    assert assignment.effort_estimate_source == "automatic"
+    infer_mock.assert_called_once()
+    assert EffortEstimateAICall.objects.filter(user=user).count() == 1
