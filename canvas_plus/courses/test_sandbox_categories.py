@@ -701,3 +701,16 @@ class GradingModeTests(CategoryTestCase):
         self.assertEqual(self.category_names(response), ["Exams", "Homework"])
         self.assertTrue(self.has_weight_boxes(response), "Still counting total points")
         self.assertEqual(self.grade(response), STARTING_GRADE)
+
+    def test_reset_to_canvas_works_past_a_blank_or_bad_weight(self, _list_courses):
+        """Reset is how I undo a mess, so a weight box I left blank or bad can't stop it."""
+        for weight in ("", "abc"):
+            with self.subTest(weight=weight):
+                response = self.add_category(self.client.get(self.url), "Labs", "20")
+
+                response = self.click(response, "reset-all", {"weight-1": weight})
+
+                page = BeautifulSoup(response.content, "html.parser")
+                self.assertEqual(self.category_names(response), ["Exams", "Homework"])
+                self.assertEqual(alerts(page), [])
+                self.assertEqual(page.find("input", attrs={"name": "weight-1"})["value"], "60")
