@@ -23,6 +23,7 @@ from study_plan.effort_estimation import (
 # Import the structured AI response model.
 from study_plan.schema import EffortEstimate
 from django.contrib.auth import get_user_model
+from django.db import DatabaseError
 from django.utils import timezone
 from assignments.models import Assignment, EffortEstimateAICall
 from django.urls import reverse
@@ -559,10 +560,36 @@ def step_canvas_assignment_no_local_for_quota(context):
 
 @then("the automatic estimate should not be called")
 def step_automatic_not_called(context):
-    assert not getattr(context, "automatic_estimate_mock", None) or not context.automatic_estimate_mock.called
+    context.automatic_estimate_mock.assert_not_called()
 
 
 @then("the student should see the automatic estimation limit")
 def step_quota_limit_visible(context):
     assert context.response.status_code == 200
     assert b"Automatic estimation limit reached" in context.response.content
+
+
+@when("the student opens the effort estimate page while the quota store is unavailable")
+def step_open_effort_page_with_unavailable_quota_store(context):
+    with patch.object(EffortEstimateAICall.objects, "filter", side_effect=DatabaseError):
+        step_open_effort_estimate_page(context)
+
+
+@when("the student requests an automatic estimate while the quota store is unavailable")
+def step_automatic_request_with_unavailable_quota_store(context):
+    with patch.object(EffortEstimateAICall.objects, "filter", side_effect=DatabaseError):
+        step_explicit_automatic_request(context)
+
+
+@when("the student submits a manual estimate of 60 minutes while the quota store is unavailable")
+def step_manual_request_with_unavailable_quota_store(context):
+    with patch.object(EffortEstimateAICall.objects, "filter", side_effect=DatabaseError):
+        step_explicit_manual_estimate(context)
+
+
+@then("the student should see that automatic estimation is unavailable")
+def step_quota_unavailable_visible(context):
+    assert context.response.status_code == 200
+    assert b"Automatic estimation is temporarily unavailable because usage could not be verified." in context.response.content
+    assert b"Automatic estimation limit reached" not in context.response.content
+    assert b'name="action" value="automatic" formnovalidate disabled' in context.response.content

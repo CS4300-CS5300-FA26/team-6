@@ -68,3 +68,20 @@ Feature: Assignment effort estimation
     When the student submits an explicit automatic estimate request
     Then the automatic estimate should not be called
     And the student should see the automatic estimation limit
+
+  Scenario: Quota usage cannot be checked when opening the effort page
+    Given a signed-in student and a Canvas assignment with no saved local effort data
+    When the student opens the effort estimate page while the quota store is unavailable
+    Then the student should see that automatic estimation is unavailable
+    And the manual effort estimate form should remain available
+    And no saved local assignment effort data should be created
+
+  Scenario: Quota usage cannot be recorded for an automatic estimate
+    Given a signed-in student and a Canvas assignment with no saved local effort data
+    When the student requests an automatic estimate while the quota store is unavailable
+    Then the automatic estimate should not be called
+    And the student should see that automatic estimation is unavailable
+    And the manual effort estimate form should remain available
+    And no saved local assignment effort data should be created
+    When the student submits a manual estimate of 60 minutes while the quota store is unavailable
+    Then the manual effort estimate should be saved as 60 minutes through the action
