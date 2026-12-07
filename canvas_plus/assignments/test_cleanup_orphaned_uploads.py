@@ -61,7 +61,7 @@ class CleanupOrphanedUploadsTests(MediaRootTestCase):
 
         output = self.run_cleanup()
 
-        self.assertIn("1", output)
+        self.assertEqual(output.strip(), "Removed 1 orphaned upload(s).")
         self.assertFalse(default_storage.exists(old_orphan))
         self.assertTrue(default_storage.exists(referenced.file.name))
         self.assertTrue(default_storage.exists(recent_orphan))
@@ -71,4 +71,4 @@ class CleanupOrphanedUploadsTests(MediaRootTestCase):
     def test_empty_storage_without_study_files_dir_succeeds_cleanly(self):
         """Running before any upload has created study_files/ removes zero objects."""
         output = self.run_cleanup()
-        self.assertIn("0", output)
+        self.assertEqual(output.strip(), "Removed 0 orphaned upload(s).")
