@@ -126,11 +126,14 @@ def _results(starting, current):
               "changed": not row.made_up and row.score != started[row.assignment_id].score,
               "moved": not row.made_up and row.category != started[row.assignment_id].category}
              for row in rows]
+    # Resetting an assignment brings back its Canvas category, so only these can come back that way
+    canvas_homes = {row.category for row in starting.rows}
     categories = []
     for category in current.categories:
         in_category = [item for item in shown if item["row"].category == category.id]
         categories.append({"category": category, "rows": in_category,
-                           "total": _total_text(category, totals.get(category.id), in_category)})
+                           "total": _total_text(category, totals.get(category.id), in_category),
+                           "has_canvas_assignments": category.id in canvas_homes})
     return {
         "sandbox_grade": "—" if grade is None else f"{score(grade)}%",
         "weighted": current.weighted,

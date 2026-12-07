@@ -74,10 +74,11 @@
                      hx-trigger="change delay:300ms" hx-vals='{"action": "weight-{{ group.category.id }}"}'>
             </label>
           {% endif %}
-          {# The browser asks before deleting (hx-confirm): only a reset brings a Canvas category back #}
+          {# The browser asks before deleting (hx-confirm): only a reset brings a Canvas category back, #}
+          {# and resetting one of its assignments only where Canvas put some #}
           <button type="button" class="button-secondary sandbox-action" name="action" value="delete_category-{{ group.category.id }}"
                   aria-label="Delete the {{ group.category.name }} category"
-                  hx-confirm="Delete {{ group.category.name }}? Its made-up assignments go too.{% if not group.category.made_up %} A Canvas category comes back with Reset to Canvas, or when you reset one of its assignments.{% endif %}"
+                  hx-confirm="Delete {{ group.category.name }}? Its made-up assignments go too.{% if not group.category.made_up %} A Canvas category comes back with Reset to Canvas{% if group.has_canvas_assignments %}, or when you reset one of its assignments{% endif %}.{% endif %}"
                   hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML" hx-disabled-elt="#sandbox-form button">
             Delete category
           </button>
