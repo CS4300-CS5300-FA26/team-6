@@ -42,7 +42,8 @@ def _session_key(course_id):
     return f"grade-sandbox:{course_id}"
 
 
-# The saved sandbox's shape; one saved by an older version starts over from Canvas
+# The saved sandbox's shape; one saved by an older version starts over from Canvas.
+# Saves in the database use it too, so raising it drops every student's saved setup.
 SAVED_VERSION = 2
 
 

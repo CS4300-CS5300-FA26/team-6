@@ -55,6 +55,8 @@ team-6/
 │   │   ├── views.py
 │   │   └── wsgi.py
 │   ├── courses/                        # Current course list, course pages, and syllabus files
+│   │   ├── migrations/
+│   │   │   └── 0001_initial.py         # Saved Grade Simulator setups table
 │   │   ├── templates/courses/
 │   │   │   ├── includes/
 │   │   │   │   ├── file_viewer.html    # In-place PDF viewer with a download link
@@ -62,7 +64,7 @@ team-6/
 │   │   │   ├── course_detail.html
 │   │   │   ├── course_list.html
 │   │   │   ├── file_download_failed.html
-│   │   │   ├── grade_sandbox.html      # Try what-if scores on my assignments
+│   │   │   ├── grade_sandbox.html      # The Grade Simulator page
 │   │   │   └── file_message.html       # Messages shown inside the file viewer
 │   │   ├── apps.py
 │   │   ├── assignment_summary.py       # Upcoming and past/graded summary selection
@@ -70,10 +72,12 @@ team-6/
 │   │   ├── current.py                  # Which courses count as current
 │   │   ├── files.py                    # Turns syllabus file links into viewers and downloads
 │   │   ├── grades.py                   # The current grade line on a course page
+│   │   ├── models.py                   # One saved Grade Simulator setup per student and course
 │   │   ├── sandbox.py                  # Grade sandbox math and its starting rows
 │   │   ├── sandbox_actions.py          # What each sandbox click does to my assignments
 │   │   ├── sandbox_forms.py            # What the sandbox accepts when I type
-│   │   ├── sandbox_views.py            # Grade sandbox page, session, and live recalculation
+│   │   ├── sandbox_saved.py            # A saved setup brought up to date with Canvas
+│   │   ├── sandbox_views.py            # Grade sandbox page, session, saving, and live recalculation
 │   │   ├── syllabus.py                 # Makes Canvas syllabus HTML safe to show
 │   │   ├── test_current.py
 │   │   ├── test_files.py
@@ -81,6 +85,7 @@ team-6/
 │   │   ├── test_sandbox.py
 │   │   ├── test_sandbox_adjust.py
 │   │   ├── test_sandbox_categories.py
+│   │   ├── test_sandbox_save.py
 │   │   ├── test_sandbox_views.py
 │   │   ├── test_syllabus.py
 │   │   ├── tests.py
@@ -97,6 +102,7 @@ team-6/
 │   │   │   ├── course_list_steps.py
 │   │   │   ├── grade_sandbox_steps.py
 │   │   │   ├── landing_steps.py
+│   │   │   ├── save_grade_simulator_steps.py
 │   │   │   └── set_up_categories_steps.py
 │   │   ├── adjust_assignments.feature
 │   │   ├── assignments_page.feature
@@ -108,6 +114,7 @@ team-6/
 │   │   ├── courses.feature
 │   │   ├── grade_sandbox.feature
 │   │   ├── landing_page.feature
+│   │   ├── save_grade_simulator.feature
 │   │   ├── set_up_categories.feature
 │   │   └── syllabus_files.feature
 │   ├── static/js/htmx.min.js           # Pinned htmx 2.0.4 for the grade sandbox
