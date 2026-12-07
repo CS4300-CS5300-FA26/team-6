@@ -544,6 +544,7 @@ def edit_effort_estimate(request, course_id, assignment_id):
             "form": form,
             "assignment": canvas_assignment,
             "quota_reached": quota_reached,
+            "quota_status_unavailable": quota_status_unavailable,
             "ai_call_limit": AI_CALL_LIMIT,
         },
     )

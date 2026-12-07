@@ -630,6 +630,35 @@ def test_automatic_estimation_quota_allows_twenty_and_blocks_twenty_first(
 
 
 @pytest.mark.django_db
+@patch("assignments.views.ai_call_quota_status", return_value=(True, True))
+def test_quota_status_unavailable_disables_automatic_without_false_limit_claim(
+    quota_status_mock, client,
+):
+    """An unavailable quota check fails closed without claiming it was reached."""
+    user = get_user_model().objects.create_user(username="quota-status-unavailable")
+    Assignment.objects.create(
+        user=user,
+        canvas_course_id=42,
+        canvas_assignment_id=3999,
+        title="Quota Status Assignment",
+        course="CS4300",
+        due_date=timezone.now(),
+        estimated_effort_minutes=60,
+        effort_estimate_source="manual",
+    )
+    client.force_login(user)
+
+    response = client.get(reverse("edit_effort_estimate", args=[42, 3999]))
+
+    assert response.status_code == 200
+    assert response.context["quota_status_unavailable"] is True
+    assert b'name="action" value="automatic" disabled' in response.content
+    assert b"could not be verified" in response.content.lower()
+    assert b"you have used all" not in response.content.lower()
+    quota_status_mock.assert_called_once_with(user)
+
+
+@pytest.mark.django_db
 def test_quota_limit_disables_automatic_button_but_keeps_manual_available(client):
     """At 20 calls, automatic estimation is disabled while manual saving remains."""
     from assignments.models import EffortEstimateAICall
