@@ -19,17 +19,8 @@ from study_plan.schema import EffortEstimate
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("description_fields", [
-    {"description": "<p>Compare <strong>three</strong> primary sources.</p>"},
-    {},
-    {"description": ""},
-], ids=["html-description", "absent-description", "empty-description"])
-def test_canvas_description_reaches_effort_estimator_without_inventing_details(
-    client, settings, description_fields,
-):
-    """Given an instructor description or none, when effort opens,
-    then estimate only supplied details.
-    """
+def test_automatic_post_passes_canvas_html_description_to_inference(client, settings):
+    """An explicit automatic POST passes Canvas HTML and no-invention guidance to inference."""
     settings.CANVAS_BASE_URL = "https://canvas.example.edu"
     settings.CANVAS_TOKEN_ENCRYPTION_KEY = Fernet.generate_key().decode()
     user = get_user_model().objects.create_user(username="description-student")
@@ -47,7 +38,7 @@ def test_canvas_description_reaches_effort_estimator_without_inventing_details(
         elif url.endswith("/courses/42/assignments"):
             payload = [{
                 "id": 101, "name": "Source analysis", "due_at": "2099-01-01T12:00:00Z",
-                **description_fields,
+                "description": "<p>Compare <strong>three</strong> primary sources.</p>",
             }] if params["bucket"] == "upcoming" else []
         elif url.endswith("/courses/42/students/submissions"):
             payload = []
@@ -64,16 +55,27 @@ def test_canvas_description_reaches_effort_estimator_without_inventing_details(
         "study_plan.effort_estimation.infer",
         return_value=EffortEstimate(estimated_minutes=90, reason="Three sources to compare."),
     ) as infer:
-        response = client.get(reverse("edit_effort_estimate", args=[42, 101]))
+        response = client.post(
+            reverse("edit_effort_estimate", args=[42, 101]),
+            {"action": "automatic"},
+        )
 
-    assert infer.call_count == 0
-    infer.assert_not_called()
     assert response.status_code == 200
-    assert not Assignment.objects.filter(
+    infer.assert_called_once()
+    system_prompt, content, schema = infer.call_args.args
+    prompt = content[0]["content"][0]["text"]
+    assert "Do not assume missing assignment details." in system_prompt
+    assert "Source analysis" in prompt
+    assert "<p>Compare <strong>three</strong> primary sources.</p>" in prompt
+    assert schema is EffortEstimate
+
+    assignment = Assignment.objects.get(
         user=user,
         canvas_course_id=42,
         canvas_assignment_id=101,
-    ).exists()
+    )
+    assert assignment.estimated_effort_minutes == 90
+    assert assignment.effort_estimate_source == "automatic"
 
     assignment_calls = [params for url, params in calls if url.endswith("/assignments")]
     assert {params["bucket"] for params in assignment_calls} == {"upcoming", "overdue"}
