@@ -38,3 +38,16 @@ Feature: Student assignment attachments
     Given a task contains zero uploaded files
     When I open the task record card
     Then I see no file attachments listed for that entry
+
+  Scenario: Removing the last attachment deletes the stored file
+    Given a document is linked to an assignment block
+    When I unbind a single target resource
+    Then that specific item is removed from the view
+    And the unreferenced stored file is deleted
+
+  Scenario: Student upload rejected by the per-user storage limit
+    Given I am viewing an assignment deadline
+    And I have reached my storage limit
+    When I attach a study file to the assignment
+    Then I see "Upload would exceed your 250 MB storage limit. Remove some files and try again."
+    And no new file is attached
