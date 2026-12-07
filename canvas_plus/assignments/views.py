@@ -25,6 +25,7 @@ from accounts.canvas_client import (
 )
 from accounts.models import CanvasConnection, SavedTokenError
 from accounts.course_cache import cached_courses
+from ai_inference.exceptions import AIInferenceError
 from .grades import RECENT_WINDOW, recent_grades
 from .models import Attachment, Assignment
 from .priority import priority
@@ -450,10 +451,21 @@ def edit_effort_estimate(request, course_id, assignment_id):
         # Attempt to generate an automatic effort estimate using the assignment description supplied by Canvas.
         # If there is not enough information, the helper returns None and the student can enter an estimate manually instead.
         if local_assignment.estimated_effort_minutes is None:
-            estimate_and_save_assignment_effort(
-                assignment=local_assignment,
-                assignment_information=canvas_assignment.get("description"),
-            )
+            try:
+                estimate_and_save_assignment_effort(
+                    assignment=local_assignment,
+                    assignment_information=canvas_assignment.get("description"),
+                )
+            except AIInferenceError as error:
+                logger.warning(
+                    "Automatic effort estimation unavailable for assignment %s: %s",
+                    local_assignment.pk,
+                    type(error).__name__,
+                )
+                messages.warning(
+                    request,
+                    "Automatic estimate is unavailable right now. Enter your own estimate below.",
+                )
 
         # Add any newly generated estimate to the template context.
         canvas_assignment["estimated_effort_minutes"] = (
