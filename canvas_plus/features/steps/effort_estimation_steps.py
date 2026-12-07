@@ -473,6 +473,10 @@ def step_explicit_automatic_request(context):
         assignment.estimated_effort_minutes = 90
         assignment.effort_estimate_source = "automatic"
         assignment.save(update_fields=["estimated_effort_minutes", "effort_estimate_source"])
+        return EffortEstimate(
+            estimated_minutes=90,
+            reason="Research and writing require focused work.",
+        )
 
     with patch("assignments.views.load_canvas_context", return_value=load_context):
         with patch("assignments.views.estimate_and_save_assignment_effort") as estimate:
@@ -490,6 +494,7 @@ def step_automatic_estimate_saved_once(context):
     )
     assert assignment.estimated_effort_minutes == 90
     assert assignment.effort_estimate_source == "automatic"
+    assert context.response.status_code == 302
     context.automatic_estimate_mock.assert_called_once()
 
 

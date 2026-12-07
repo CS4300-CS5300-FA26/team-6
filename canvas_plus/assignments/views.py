@@ -512,11 +512,12 @@ def edit_effort_estimate(request, course_id, assignment_id):
                             assignment=local_assignment,
                             assignment_information=canvas_assignment.get("description"),
                         )
-                        if estimate is None:
-                            messages.info(
-                                request,
-                                "Automatic estimation was unavailable. Please enter an estimate manually.",
-                            )
+                        if estimate is not None:
+                            return redirect("assignment_list")
+                        messages.info(
+                            request,
+                            "Automatic estimation was unavailable. Please enter an estimate manually.",
+                        )
                     except AIInferenceError:
                         messages.error(
                             request,

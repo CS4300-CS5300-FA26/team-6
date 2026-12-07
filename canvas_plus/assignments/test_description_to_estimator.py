@@ -55,12 +55,11 @@ def test_automatic_post_passes_canvas_html_description_to_inference(client, sett
         "study_plan.effort_estimation.infer",
         return_value=EffortEstimate(estimated_minutes=90, reason="Three sources to compare."),
     ) as infer:
-        response = client.post(
+        client.post(
             reverse("edit_effort_estimate", args=[42, 101]),
             {"action": "automatic"},
         )
 
-    assert response.status_code == 200
     infer.assert_called_once()
     system_prompt, content, schema = infer.call_args.args
     prompt = content[0]["content"][0]["text"]
