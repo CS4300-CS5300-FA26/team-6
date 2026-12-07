@@ -11,11 +11,13 @@ from django.views.decorators.debug import sensitive_variables
 
 from accounts.canvas_client import get_course_grade, list_assignment_groups
 from .grades import current_grade
+from .models import SavedSandbox
 from .sandbox import (Sandbox, SandboxCategory, SandboxRow, category_totals, sandbox_grade,
                       starting_sandbox, weight_used)
 from .sandbox_actions import (MAX_MADE_UP, Refused, adjusted, category_limit_reached, ceilings,
                               deleted_from_canvas, made_up_count)
 from .sandbox_forms import TriedScoresForm
+from .sandbox_saved import updated
 from .templatetags.scores import score
 from .views import _current_courses, _load_from_canvas
 
@@ -40,7 +42,8 @@ def _session_key(course_id):
     return f"grade-sandbox:{course_id}"
 
 
-# The saved sandbox's shape; one saved by an older version starts over from Canvas
+# The saved sandbox's shape; one saved by an older version starts over from Canvas.
+# Saves in the database use it too, so raising it drops every student's saved setup.
 SAVED_VERSION = 2
 
 
@@ -55,28 +58,53 @@ def _restored(kept):
                    [SandboxRow(**row) for row in kept["rows"]], kept["weighted"])
 
 
-def _save_sandbox(request, course_id, sandbox):
-    """Keep the starting sandbox so sliders only need to send the scores I try."""
-    request.session[_session_key(course_id)] = {
-        "version": SAVED_VERSION, "starting": _kept(sandbox), "current": _kept(sandbox)}
+def _setup(starting, current):
+    """The starting and current sandbox as the session and a save both keep them."""
+    return {"version": SAVED_VERSION, "starting": _kept(starting), "current": _kept(current)}
 
 
-def _save_current(request, course_id, sandbox):
+def _save_sandbox(request, course_id, starting, current, notes):
+    """Keep the starting sandbox so sliders only need to send the scores I try.
+
+    notes say what Canvas changed since my save, until I save again or reset.
+    """
+    request.session[_session_key(course_id)] = {**_setup(starting, current), "notes": notes}
+
+
+def _save_current(request, course_id, sandbox, notes):
     """Keep my current sandbox, so a click can redraw it with what I've tried."""
     saved = request.session[_session_key(course_id)]
     saved["current"] = _kept(sandbox)
+    saved["notes"] = notes
     request.session[_session_key(course_id)] = saved
 
 
-def _saved_sandbox(request, course_id):
-    """The starting and current sandbox saved for this course, or None if there isn't one."""
-    saved = request.session.get(_session_key(course_id))
+def _readable(saved):
+    """The starting and current sandbox in a kept setup, or None if there isn't one."""
     # An older sandbox is missing what this version changes: before #164 it had no locks,
     # so reading it would unlock graded scores, and before #165 its current copy had no
     # categories. It starts over from Canvas instead.
     if saved is None or saved.get("version") != SAVED_VERSION:
         return None
     return _restored(saved["starting"]), _restored(saved["current"])
+
+
+def _saved_sandbox(request, course_id):
+    """The starting and current sandbox kept for this course, or None if there isn't one."""
+    return _readable(request.session.get(_session_key(course_id)))
+
+
+def _my_save(user, course_id):
+    """What I last saved for this course with Save, or None."""
+    return SavedSandbox.objects.filter(user=user, course_id=course_id).first()
+
+
+def _save_status(save, starting, current):
+    """"Saved" when my sandbox is what I saved, "Unsaved changes" when it isn't, and nothing
+    for a sandbox I haven't saved or changed."""
+    if save is not None and save.setup == _setup(starting, current):
+        return "Saved"
+    return "Unsaved changes" if save is not None or current != starting else ""
 
 
 def _slider_step(ceiling, tried):
@@ -168,22 +196,33 @@ def _recalculate(request, course_id):
         # A slider keeps nothing: a click sends every slider's value anyway, and a slow
         # slider request saved after a click would undo it.
         return render(request, RESULTS_TEMPLATE, {
-            **_results(starting, current), "course": {"id": course_id}})
+            **_results(starting, current), "course": {"id": course_id},
+            "save_status": _save_status(_my_save(request.user, course_id), starting, current)})
     shown = {}
+    notes = request.session[_session_key(course_id)].get("notes", [])
     try:
         current = adjusted(starting, current, action, request.POST)
+        if action == "save":
+            SavedSandbox.objects.update_or_create(user=request.user, course_id=course_id,
+                                                  defaults={"setup": _setup(starting, current)})
+            notes = []  # what I see now is saved, so Canvas has changed nothing since
+        elif action == "reset-all":
+            SavedSandbox.objects.filter(user=request.user, course_id=course_id).delete()
+            notes = []
     except Refused as refused:
         # Redrawn with the reason, like a Django form shown again; htmx skips a 400's body
         shown = refused.shown
         current = refused.sandbox or current
     if current is None:
         return HttpResponseBadRequest("That change isn't possible in this sandbox.")
-    _save_current(request, course_id, current)
+    _save_current(request, course_id, current, notes)
     # A weight's arrows send each step, so the boxes I'm editing stay open for the next one
     verb, _, target = action.partition("-")
     edited = target if verb in {"rename", "weight"} else None
-    return render(request, BODY_TEMPLATE, {**_results(starting, current), **shown,
-                                           "edited": edited, "course": {"id": course_id}})
+    return render(request, BODY_TEMPLATE, {
+        **_results(starting, current), **shown, "edited": edited, "course": {"id": course_id},
+        "save_status": _save_status(_my_save(request.user, course_id), starting, current),
+        "canvas_notes": notes})
 
 
 @_login_required
@@ -221,6 +260,11 @@ def grade_sandbox(request, course_id):
         else:
             sandbox = Sandbox(*starting_sandbox(groups),
                               canvas_course.get("apply_assignment_group_weights", False))
-            _save_sandbox(request, course_id, sandbox)
-            context.update(_results(sandbox, sandbox), canvas_grade=canvas_grade)
+            save = _my_save(request.user, course_id)
+            saved = _readable(save.setup) if save else None
+            # What I saved, with anything Canvas changed since; or Canvas's sandbox
+            current, notes = updated(*saved, sandbox) if saved else (sandbox, [])
+            _save_sandbox(request, course_id, sandbox, current, notes)
+            context.update(_results(sandbox, current), canvas_grade=canvas_grade,
+                           save_status=_save_status(save, sandbox, current), canvas_notes=notes)
     return render(request, TEMPLATE, context)
