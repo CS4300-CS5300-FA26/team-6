@@ -15,6 +15,11 @@ Feature: Save my Grade Simulator setup
     When I open the grade sandbox later
     Then I see my saved setup
 
+  Scenario: Reset to Canvas
+    Given I have a saved setup
+    When I reset to Canvas and confirm
+    Then my saved setup is deleted and I see what Canvas has
+
   Scenario: Canvas is down when I come back
     Given I saved my setup
     When Canvas can't send my assignments

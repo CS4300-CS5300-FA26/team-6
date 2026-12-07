@@ -34,6 +34,7 @@ def step_changed(context):
 
 @given("I changed my sandbox and saved")
 @given("I saved my setup")
+@given("I have a saved setup")
 def step_changed_and_saved(context):
     change_my_sandbox(context)
     save(context)
@@ -64,6 +65,25 @@ def step_open_later(context):
 def step_canvas_down_later(context):
     context.canvas_groups.side_effect = CanvasAPIError("Down")
     come_back(context)
+
+
+@when("I reset to Canvas and confirm")
+def step_reset_to_canvas(context):
+    # The browser asks first (hx-confirm); confirming sends the click
+    post(context, {"action": "reset-all"})
+
+
+@then("my saved setup is deleted and I see what Canvas has")
+def step_save_deleted(context):
+    see_canvas(context)
+    come_back(context)
+    see_canvas(context)
+
+
+def see_canvas(context):
+    """Canvas's score for the final, with nothing saved to say anything about."""
+    assert slider(context, "Final")["value"] == "200"
+    assert shown(context, id="save-status") == ""
 
 
 @then("I see my saved setup")

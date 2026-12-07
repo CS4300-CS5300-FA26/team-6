@@ -104,6 +104,28 @@ class ComeBackTests(SaveTestCase):
         self.canvas_groups.side_effect = None
         self.assertEqual(self.slider(self.reopen(), "Final")["value"], "100")
 
+    def test_reset_to_canvas_deletes_my_save(self, _list_courses):
+        """After Reset to Canvas, I see what Canvas has, now and when I come back."""
+        saved = self.click(self.client.get(self.url), "save", {"score-12": "100"})
+
+        reset = self.click(saved, "reset-all")
+
+        self.assertEqual(self.slider(reset, "Final")["value"], "200")
+        self.assertEqual(self.status(reset), "")
+        reopened = self.reopen()
+        self.assertEqual(self.slider(reopened, "Final")["value"], "200")
+        self.assertEqual(self.status(reopened), "")
+
+    def test_reset_to_canvas_warns_that_my_save_goes_too(self, _list_courses):
+        """The browser asks before resetting, since what I saved is lost as well."""
+        page = BeautifulSoup(self.client.get(self.url).content, "html.parser")
+
+        reset = page.find("button", attrs={"value": "reset-all"})
+
+        self.assertEqual(reset["hx-confirm"],
+                         "Reset everything back to what Canvas has? "
+                         "Your changes here and anything you saved will be lost.")
+
     def test_another_students_save_isnt_shown(self, _list_courses):
         """Another student in the course opens their own sandbox, not mine."""
         saved = self.click(self.client.get(self.url), "save", {"score-12": "100"})
