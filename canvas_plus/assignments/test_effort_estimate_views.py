@@ -563,6 +563,97 @@ def test_automatic_estimation_quota_allows_twenty_and_blocks_twenty_first(
 
 
 @pytest.mark.django_db
+def test_quota_limit_disables_automatic_button_but_keeps_manual_available(client):
+    """At 20 calls, automatic estimation is disabled while manual saving remains."""
+    from assignments.models import EffortEstimateAICall
+
+    user = get_user_model().objects.create_user(username="quota-ui-owner")
+    client.force_login(user)
+    Assignment.objects.create(
+        user=user,
+        canvas_course_id=42,
+        canvas_assignment_id=4000,
+        title="Quota UI Assignment",
+        course="CS4300",
+        due_date=timezone.now(),
+        estimated_effort_minutes=60,
+        effort_estimate_source="manual",
+    )
+    EffortEstimateAICall.objects.bulk_create([
+        EffortEstimateAICall(user=user, created_at=timezone.now())
+        for _ in range(20)
+    ])
+
+    response = client.get(reverse("edit_effort_estimate", args=[42, 4000]))
+
+    assert response.status_code == 200
+    assert b'name="action" value="manual"' in response.content
+    assert b"Save Estimate" in response.content
+    assert b'name="action" value="automatic" disabled' in response.content
+    assert b"Automatic estimation limit reached" in response.content
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("usage_count", [19, 20])
+@patch("assignments.views.estimate_and_save_assignment_effort")
+def test_quota_status_controls_and_manual_save(estimate_mock, usage_count):
+    """The quota disables only automatic estimation, not manual saving."""
+    from django.test import Client
+    from django.test import SimpleTestCase
+    from assignments.models import EffortEstimateAICall
+
+    user = get_user_model().objects.create_user(username="quota-controls-owner")
+    assignment = Assignment.objects.create(
+        user=user,
+        canvas_course_id=42,
+        canvas_assignment_id=4002,
+        title="Quota Controls Assignment",
+        course="CS4300",
+        due_date=timezone.now(),
+        estimated_effort_minutes=60,
+        effort_estimate_source="automatic",
+    )
+    EffortEstimateAICall.objects.bulk_create([
+        EffortEstimateAICall(user=user, created_at=timezone.now())
+        for _ in range(usage_count)
+    ])
+    csrf_client = Client(enforce_csrf_checks=True)
+    csrf_client.force_login(user)
+    edit_url = reverse("edit_effort_estimate", args=[42, 4002])
+
+    response = csrf_client.get(edit_url)
+
+    assert response.status_code == 200
+    assertions = SimpleTestCase()
+    assertions.assertContains(
+        response,
+        '<button type="submit" name="action" value="manual">Save Estimate</button>',
+        html=True,
+    )
+    disabled = " disabled" if usage_count == 20 else ""
+    assertions.assertContains(
+        response,
+        f'<button type="submit" name="action" value="automatic"{disabled}>'
+        'Estimate for me</button>',
+        html=True,
+    )
+    assert (b"Automatic estimation limit reached" in response.content) == (usage_count == 20)
+
+    response = csrf_client.post(
+        edit_url,
+        {"action": "manual", "estimated_effort_minutes": 120},
+        HTTP_X_CSRFTOKEN=csrf_client.cookies["csrftoken"].value,
+    )
+
+    assignment.refresh_from_db()
+    assert response.status_code == 302
+    assert assignment.estimated_effort_minutes == 120
+    assert assignment.effort_estimate_source == "manual"
+    assert EffortEstimateAICall.objects.filter(user=user).count() == usage_count
+    estimate_mock.assert_not_called()
+
+
+@pytest.mark.django_db
 @patch("assignments.views.estimate_and_save_assignment_effort")
 def test_automatic_estimation_quota_expires_after_sixty_minutes(
     estimate_mock, client,
