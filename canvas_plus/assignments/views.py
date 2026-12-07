@@ -6,6 +6,7 @@ import requests
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ImproperlyConfigured, ValidationError
+from django.db import DatabaseError
 from django.http import FileResponse, Http404, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -353,6 +354,8 @@ def remove_attachment(request, attachment_id):
 def edit_effort_estimate(request, course_id, assignment_id):
     """Allow a student to set or update an assignment effort estimate."""
 
+    quota_status_unavailable = False
+
     if request.method == "POST":
         action = request.POST.get("action")
         if action not in ("manual", "automatic"):
@@ -454,7 +457,7 @@ def edit_effort_estimate(request, course_id, assignment_id):
                     "Automatic estimation is temporarily unavailable because usage could not be verified.",
                 )
                 form = EffortEstimateForm(instance=local_assignment)
-                quota_reached = ai_call_quota_reached(request.user)
+                quota_status_unavailable = True
             else:
                 if not quota_reserved:
                     messages.error(
@@ -462,7 +465,7 @@ def edit_effort_estimate(request, course_id, assignment_id):
                         "Automatic estimation limit reached. Please try again later or enter an estimate manually.",
                     )
                     form = EffortEstimateForm(instance=local_assignment)
-                    quota_reached = True
+                    quota_status_unavailable = True
                 else:
                     if local_assignment is None:
                         local_assignment = Assignment(
@@ -499,7 +502,10 @@ def edit_effort_estimate(request, course_id, assignment_id):
                         local_assignment.effort_estimate_source
                     )
                     form = EffortEstimateForm(instance=local_assignment)
-                    quota_reached = ai_call_quota_reached(request.user)
+                    try:
+                        quota_reached = ai_call_quota_reached(request.user)
+                    except DatabaseError:
+                        quota_reached = True
         else:
             # Unknown actions cannot trigger AI or mutate estimate data.
             form = EffortEstimateForm(
@@ -526,7 +532,14 @@ def edit_effort_estimate(request, course_id, assignment_id):
         else:
             form = EffortEstimateForm()
 
-    quota_reached = ai_call_quota_reached(request.user)
+    if quota_status_unavailable:
+        quota_reached = True
+    else:
+        try:
+            quota_reached = ai_call_quota_reached(request.user)
+        except DatabaseError:
+            quota_reached = True
+            quota_status_unavailable = True
 
     # Display the manual effort-estimate form.
     return render(
