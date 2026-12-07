@@ -24,7 +24,7 @@ from study_plan.effort_estimation import (
 from study_plan.schema import EffortEstimate
 from django.contrib.auth import get_user_model
 from django.utils import timezone
-from assignments.models import Assignment
+from assignments.models import Assignment, EffortEstimateAICall
 from django.urls import reverse
 from django.test import Client
 
@@ -240,7 +240,7 @@ def step_no_automatic_estimate_created(context):
     assert context.effort_estimate is None
 
 
-@given("a signed-in student and a Canvas assignment with no local assignment")
+@given("a signed-in student and a Canvas assignment with no saved local effort data")
 def step_signed_in_student_canvas_assignment_no_local(context):
     """Create a signed-in student and a mocked verified Canvas assignment."""
     context.user = get_user_model().objects.create_user(
@@ -308,7 +308,7 @@ def step_effort_page_rendered(context):
     assert context.response.status_code == 200
 
 
-@then("no local assignment or estimate should be created")
+@then("no saved local assignment effort data should be created")
 def step_no_local_assignment_or_estimate(context):
     assert not Assignment.objects.filter(
         user=context.user,
@@ -365,7 +365,7 @@ def step_unsupported_responses_405(context):
     assert all(response.status_code == 405 for response in context.unsupported_responses.values())
 
 
-@then("unsupported methods should create no local assignment or estimate")
+@then("unsupported methods should create no saved local assignment effort data")
 def step_no_side_effect_after_unsupported(context):
     assert not Assignment.objects.filter(
         user=context.user,
@@ -396,3 +396,171 @@ def step_manual_effort_estimate_saved(context):
         "Expected effort_estimate_source to be 'manual', "
         f"but got {context.assignment.effort_estimate_source!r}"
     )
+
+
+@when("the student submits an explicit manual effort estimate of 60 minutes")
+def step_explicit_manual_estimate(context):
+    """Submit an explicitly named manual action through the edit page."""
+    context.test_client = context.client
+    edit_url = reverse(
+        "edit_effort_estimate",
+        args=[context.canvas_course_id, context.canvas_assignment_id],
+    )
+    with patch("assignments.views.load_canvas_context") as load_context:
+        load_context.return_value = {
+            "assignments": [{
+                "canvas_assignment_id": context.canvas_assignment_id,
+                "canvas_course_id": context.canvas_course_id,
+                "title": "Behave Manual Assignment",
+                "course_name": "CS4300",
+                "due_date": timezone.now(),
+                "submitted": False,
+                "priority": "Normal",
+                "description": "Complete this assignment manually.",
+            }],
+            "canvas_connection_expired": False,
+            "canvas_connection_missing": False,
+            "assignments_unavailable": False,
+            "assignments_unavailable_message": "",
+        }
+        context.response = context.client.post(
+            edit_url,
+            {"action": "manual", "estimated_effort_minutes": 60},
+        )
+
+
+@then("the manual effort estimate should be saved as 60 minutes through the action")
+def step_explicit_manual_saved(context):
+    assignment = Assignment.objects.get(
+        user=context.user,
+        canvas_course_id=context.canvas_course_id,
+        canvas_assignment_id=context.canvas_assignment_id,
+    )
+    assert context.response.status_code == 302
+    assert assignment.estimated_effort_minutes == 60
+    assert assignment.effort_estimate_source == "manual"
+
+
+@when("the student submits an explicit automatic estimate request")
+def step_explicit_automatic_request(context):
+    """Submit automatic action with mocked Canvas and AI behavior."""
+    edit_url = reverse(
+        "edit_effort_estimate",
+        args=[context.canvas_course_id, context.canvas_assignment_id],
+    )
+
+    load_context = {
+        "assignments": [{
+            "canvas_assignment_id": context.canvas_assignment_id,
+            "canvas_course_id": context.canvas_course_id,
+            "title": "Behave Automatic Assignment",
+            "course_name": "CS4300",
+            "due_date": timezone.now(),
+            "submitted": False,
+            "priority": "Normal",
+            "description": "Complete this assignment automatically.",
+        }],
+        "canvas_connection_expired": False,
+        "canvas_connection_missing": False,
+        "assignments_unavailable": False,
+        "assignments_unavailable_message": "",
+    }
+
+    def save_estimate(assignment, assignment_information):
+        assignment.estimated_effort_minutes = 90
+        assignment.effort_estimate_source = "automatic"
+        assignment.save(update_fields=["estimated_effort_minutes", "effort_estimate_source"])
+
+    with patch("assignments.views.load_canvas_context", return_value=load_context):
+        with patch("assignments.views.estimate_and_save_assignment_effort") as estimate:
+            estimate.side_effect = save_estimate
+            context.automatic_estimate_mock = estimate
+            context.response = context.client.post(edit_url, {"action": "automatic"})
+
+
+@then("the automatic estimate should be saved once")
+def step_automatic_estimate_saved_once(context):
+    assignment = Assignment.objects.get(
+        user=context.user,
+        canvas_course_id=context.canvas_course_id,
+        canvas_assignment_id=context.canvas_assignment_id,
+    )
+    assert assignment.estimated_effort_minutes == 90
+    assert assignment.effort_estimate_source == "automatic"
+    context.automatic_estimate_mock.assert_called_once()
+
+
+@when("automatic estimation returns no result")
+def step_automatic_estimation_no_result(context):
+    edit_url = reverse(
+        "edit_effort_estimate",
+        args=[context.canvas_course_id, context.canvas_assignment_id],
+    )
+    load_context = {
+        "assignments": [{
+            "canvas_assignment_id": context.canvas_assignment_id,
+            "canvas_course_id": context.canvas_course_id,
+            "title": "Behave Fallback Assignment",
+            "course_name": "CS4300",
+            "due_date": timezone.now(),
+            "submitted": False,
+            "priority": "Normal",
+            "description": "Insufficient data.",
+        }],
+        "canvas_connection_expired": False,
+        "canvas_connection_missing": False,
+        "assignments_unavailable": False,
+        "assignments_unavailable_message": "",
+    }
+    with patch("assignments.views.load_canvas_context", return_value=load_context):
+        with patch("assignments.views.estimate_and_save_assignment_effort", return_value=None) as estimate:
+            context.automatic_estimate_mock = estimate
+            context.response = context.client.post(edit_url, {"action": "automatic"})
+
+
+@then("no automatic estimate should be saved")
+def step_no_automatic_estimate_saved(context):
+    assignment = Assignment.objects.get(
+        user=context.user,
+        canvas_course_id=context.canvas_course_id,
+        canvas_assignment_id=context.canvas_assignment_id,
+    )
+    assert assignment.estimated_effort_minutes is None
+    assert assignment.effort_estimate_source is None
+    context.automatic_estimate_mock.assert_called_once()
+
+
+@then("the manual effort estimate form should remain available")
+def step_manual_form_available(context):
+    assert context.response.status_code == 200
+    assert b"Save Estimate" in context.response.content
+
+
+@given("a signed-in student who has used 20 automatic estimation calls")
+def step_quota_exhausted(context):
+    context.user = get_user_model().objects.create_user(
+        username=f"behave-quota-{get_user_model().objects.count()}",
+    )
+    context.client = Client()
+    context.client.force_login(context.user)
+    EffortEstimateAICall.objects.bulk_create([
+        EffortEstimateAICall(user=context.user)
+        for _ in range(20)
+    ])
+
+
+@given("a Canvas assignment with no saved local effort data")
+def step_canvas_assignment_no_local_for_quota(context):
+    context.canvas_course_id = 7003
+    context.canvas_assignment_id = 8003
+
+
+@then("the automatic estimate should not be called")
+def step_automatic_not_called(context):
+    assert not getattr(context, "automatic_estimate_mock", None) or not context.automatic_estimate_mock.called
+
+
+@then("the student should see the automatic estimation limit")
+def step_quota_limit_visible(context):
+    assert context.response.status_code == 200
+    assert b"Automatic estimation limit reached" in context.response.content
