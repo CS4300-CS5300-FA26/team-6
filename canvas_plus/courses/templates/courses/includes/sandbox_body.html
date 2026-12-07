@@ -2,8 +2,8 @@
 {# Sliders and boxes draw numbers with exact, so they send back what the server keeps; #}
 {# labels use score, which rounds for reading. #}
 <div id="sandbox">
-  <section class="sandbox-summary" aria-label="Sandbox grade">
-    <p class="sandbox-label">Sandbox grade</p>
+  <section class="sandbox-summary" aria-label="Simulated grade">
+    <p class="sandbox-label">Simulated grade</p>
     {% include "courses/includes/sandbox_grade.html" %}
   </section>
   {% if no_assignments %}<p role="status">No assignments in Canvas yet.</p>{% endif %}
@@ -25,7 +25,7 @@
     <button type="button" class="button-secondary sandbox-action" name="action" value="reset-all"
             hx-confirm="Reset everything back to what Canvas has? Your changes here will be lost."
             hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML" hx-disabled-elt="#sandbox-form button">
-      Reset sandbox
+      Reset to Canvas
     </button>
     <p class="sandbox-mode">
       Your grade counts {% if weighted %}category weights{% else %}total points{% endif %}.
@@ -77,7 +77,7 @@
           {# The browser asks before deleting (hx-confirm): only a reset brings a Canvas category back #}
           <button type="button" class="button-secondary sandbox-action" name="action" value="delete_category-{{ group.category.id }}"
                   aria-label="Delete the {{ group.category.name }} category"
-                  hx-confirm="Delete {{ group.category.name }}? Its made-up assignments go too.{% if not group.category.made_up %} A Canvas category comes back when you reset the sandbox or one of its assignments.{% endif %}"
+                  hx-confirm="Delete {{ group.category.name }}? Its made-up assignments go too.{% if not group.category.made_up %} A Canvas category comes back with Reset to Canvas, or when you reset one of its assignments.{% endif %}"
                   hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML" hx-disabled-elt="#sandbox-form button">
             Delete category
           </button>
