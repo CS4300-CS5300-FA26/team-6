@@ -3,12 +3,10 @@ from unittest.mock import patch
 
 import pytest
 from bs4 import BeautifulSoup
-from django.core.cache import cache
-from django.urls import reverse
 
 # pylint: disable=import-error
-from courses.test_sandbox_views import CANVAS_GRADE, GROUPS, canvas_assignment
-from courses.tests import CURRENT_COURSE, ConnectedStudentTestCase
+from courses.test_sandbox_views import SandboxTestCase, canvas_assignment
+from courses.tests import CURRENT_COURSE
 
 MAX_PROBLEM = ("Max points must be a number more than 0 and up to 10,000, "
                "with at most 2 decimal places.")
@@ -26,24 +24,19 @@ def alerts(element):
     return [alert.get_text(strip=True) for alert in element.find_all(attrs={"role": "alert"})]
 
 
+# Exams and its midterm as a sandbox saved before #164 kept them
+SAVED_EXAMS = {"id": "1", "name": "Exams", "weight": 60, "drop_lowest": 0, "drop_highest": 0}
+SAVED_MIDTERM = {"category": "1", "score": 86, "max_points": 100, "counts": True,
+                 "extra_credit": False, "assignment_id": 11, "name": "Midterm", "graded": True,
+                 "status": ""}
+
 # Canvas gave me 12 out of 10 on HW 1, the only assignment in the course
 EXTRA_CREDIT_GROUPS = [{"id": 2, "name": "Homework", "group_weight": 100, "rules": {},
                         "assignments": [canvas_assignment(21, "HW 1", 10, score=12)]}]
 
 
-class AdjustSandboxTestCase(ConnectedStudentTestCase):
-    """A signed-in student's grade sandbox, with Canvas's answers faked."""
-
-    def setUp(self):
-        super().setUp()
-        cache.clear()
-        grade = patch("courses.sandbox_views.get_course_grade", return_value=CANVAS_GRADE)
-        grade.start()
-        self.addCleanup(grade.stop)
-        groups = patch("courses.sandbox_views.list_assignment_groups", return_value=GROUPS)
-        self.canvas_groups = groups.start()
-        self.addCleanup(groups.stop)
-        self.url = reverse("grade_sandbox", args=[1])
+class AdjustSandboxTestCase(SandboxTestCase):
+    """A signed-in student's grade sandbox, with ways to post, click, and read it."""
 
     def post(self, data):
         """Post to the sandbox the way htmx does, from a slider or a button."""
@@ -64,12 +57,16 @@ class AdjustSandboxTestCase(ConnectedStudentTestCase):
 
     def click(self, response, action, typed=None):
         """Click a button on a drawn sandbox: htmx sends every field the page drew, as drawn,
-        with anything I typed into a box."""
+        with anything I typed into a box or picked from a dropdown."""
         form = BeautifulSoup(response.content, "html.parser").find("form", id="sandbox-form")
         self.assertIsNotNone(form, "No sandbox form to click in")
         drawn = {field["name"]: field.get("value", "") for field in form.find_all("input")
                  if field.get("name") and not field.has_attr("disabled")
                  and (field.get("type") != "checkbox" or field.has_attr("checked"))}
+        for dropdown in form.find_all("select"):
+            picked = dropdown.find("option", selected=True) or dropdown.find("option")
+            if dropdown.get("name") and not dropdown.has_attr("disabled") and picked:
+                drawn[dropdown["name"]] = picked.get("value", "")
         clicked = self.post({**drawn, **(typed or {}), "action": action})
         self.assertEqual(clicked.status_code, 200, f"{action} was refused")
         return clicked
@@ -471,25 +468,31 @@ class ResetTests(AdjustSandboxTestCase):
 @pytest.mark.integration
 @patch("courses.views.list_courses", return_value=[CURRENT_COURSE])
 class OlderSandboxTests(AdjustSandboxTestCase):
-    """A sandbox saved before adjustments existed starts over instead of breaking."""
+    """A sandbox saved by an older version starts over instead of breaking."""
 
-    def test_sandbox_saved_before_adjustments_reloads_the_page(self, _list_courses):
+    def assert_reloads(self, older, data):
         """A sandbox left open across an upgrade reloads from Canvas, never a server error."""
         self.client.get(self.url)
         session = self.client.session
-        saved = session["grade-sandbox:1"]
-        # Saved by the version before #164: no current copy, and rows without locks
-        del saved["current"]
-        for row in saved["rows"]:
-            del row["locked"], row["made_up"]
-        session["grade-sandbox:1"] = saved
+        session["grade-sandbox:1"] = older
         session.save()
         self.client.raise_request_exception = False
 
-        response = self.post({"score-12": "100"})
+        response = self.post(data)
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.headers.get("HX-Redirect"), self.url)
+
+    def test_sandbox_saved_before_adjustments_reloads_the_page(self, _list_courses):
+        """Before #164: no current copy, and rows without locks."""
+        self.assert_reloads({"weighted": True, "categories": [SAVED_EXAMS],
+                             "rows": [SAVED_MIDTERM]}, {"score-11": "50"})
+
+    def test_sandbox_saved_before_categories_could_change_reloads_the_page(self, _list_courses):
+        """Before #165: the current copy kept only rows, so it has no categories to change."""
+        midterm = {**SAVED_MIDTERM, "locked": True, "made_up": False}
+        self.assert_reloads({"weighted": True, "categories": [SAVED_EXAMS],
+                             "rows": [midterm], "current": [midterm]}, {"action": "unlock-11"})
 
 
 @pytest.mark.integration

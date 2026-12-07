@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load scores static %}
 
-{% block title %}{% if course %}{{ course.name }} grade sandbox{% else %}Grade sandbox{% endif %}{% endblock %}
+{% block title %}{% if course %}{{ course.name }} Grade Simulator{% else %}Grade Simulator{% endif %}{% endblock %}
 
 {% block content %}
   {% if not_found %}
@@ -14,13 +14,13 @@
   {% elif course %}
     <p><a class="button-secondary" href="{% url 'course_detail' course.id %}">← Back to course</a></p>
     <div class="course-header">
-      <h1>{{ course.name }} · Grade sandbox</h1>
+      <h1>{{ course.name }} · Grade Simulator</h1>
       {% if canvas_grade %}<p class="current-grade">{{ canvas_grade }}</p>{% endif %}
     </div>
     {% if not_student %}
-      <p role="status">The grade sandbox is only for students in this course.</p>
+      <p role="status">The Grade Simulator is only for students in this course.</p>
     {% elif hidden_total %}
-      <p role="status">{{ hidden_total }}, so the grade sandbox isn't available.</p>
+      <p role="status">{{ hidden_total }}, so the Grade Simulator isn't available.</p>
     {% else %}
       <script src="{% static 'js/htmx.min.js' %}" defer></script>
       {% include "courses/includes/sandbox_body.html" %}

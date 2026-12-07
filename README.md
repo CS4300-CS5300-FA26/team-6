@@ -67,13 +67,16 @@ team-6/
 │   │   ├── files.py                    # Turns syllabus file links into viewers and downloads
 │   │   ├── grades.py                   # The current grade line on a course page
 │   │   ├── sandbox.py                  # Grade sandbox math and its starting rows
-│   │   ├── sandbox_views.py            # Grade sandbox page, live recalculation, and adjustments
+│   │   ├── sandbox_actions.py          # What each sandbox click does to my assignments
+│   │   ├── sandbox_forms.py            # What the sandbox accepts when I type
+│   │   ├── sandbox_views.py            # Grade sandbox page, session, and live recalculation
 │   │   ├── syllabus.py                 # Makes Canvas syllabus HTML safe to show
 │   │   ├── test_current.py
 │   │   ├── test_files.py
 │   │   ├── test_grades.py
 │   │   ├── test_sandbox.py
 │   │   ├── test_sandbox_adjust.py
+│   │   ├── test_sandbox_categories.py
 │   │   ├── test_sandbox_views.py
 │   │   ├── test_syllabus.py
 │   │   ├── tests.py
@@ -89,7 +92,8 @@ team-6/
 │   │   │   ├── course_hub_assignments_steps.py # Course summary acceptance steps
 │   │   │   ├── course_list_steps.py
 │   │   │   ├── grade_sandbox_steps.py
-│   │   │   └── landing_steps.py
+│   │   │   ├── landing_steps.py
+│   │   │   └── set_up_categories_steps.py
 │   │   ├── adjust_assignments.feature
 │   │   ├── assignments_page.feature
 │   │   ├── assignment_search.feature
@@ -100,6 +104,7 @@ team-6/
 │   │   ├── courses.feature
 │   │   ├── grade_sandbox.feature
 │   │   ├── landing_page.feature
+│   │   ├── set_up_categories.feature
 │   │   └── syllabus_files.feature
 │   ├── static/js/htmx.min.js           # Pinned htmx 2.0.4 for the grade sandbox
 │   ├── templates/                      # Shared layout and landing page
@@ -452,6 +457,10 @@ Jackson McGuire used Claude Code to help build the grade sandbox's what-if score
 #### Grade sandbox: adjust my assignments
 
 Jackson McGuire used Claude Code to help build locking, turning off, changing the max of, adding, deleting, and resetting assignments in the grade sandbox. Jackson ran every test red and green himself, flip-checked the Behave scenarios and a check that passed on its first run by breaking the code on purpose, and tried each control on a local server.
+
+#### Grade sandbox: set up my categories
+
+Jackson McGuire used Claude Code to help build adding, editing, turning off, and deleting categories in the grade sandbox, moving assignments between them, the weights note, and switching between total points and weights. Jackson ran every test red and green himself. Claude Code flip-checked the tests by breaking the code on purpose in three places; each break was caught, and the check found one test that could never fail, which was fixed. Jackson tried each control on a local server and on a phone, which found the phone layout and quick weight-arrow clicks to fix.
 
 #### Generating Study Sessiosn [Backend]
 
