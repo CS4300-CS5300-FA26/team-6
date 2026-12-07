@@ -11,7 +11,8 @@ body > nav a:hover, body > nav a:focus-visible { background: #284b6d; text-decor
 .nav-links { display: flex; flex-direction: column; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
 .menu-toggle { display: none; font: inherit; padding: 0.5rem 1rem; }
 main { flex: 1; min-width: 0; max-width: 72rem; margin: 0 auto; padding: 1rem; }
-.connection-alert { margin: 0 0 1rem; padding: 1rem; border: 1px solid #fca5a5;
+/* Red banners: the Canvas connection alert and the Study Plan's out-of-date warning. */
+.connection-alert, .plan-out-of-date { margin: 0 0 1rem; padding: 1rem; border: 1px solid #fca5a5;
 					border-radius: 6px; background: #fef2f2; color: #991b1b; line-height: 1.6; }
 .connection-alert a { color: inherit; font-weight: 600; text-decoration: underline; }
 .connection-alert a:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
@@ -203,6 +204,9 @@ body.landing-page a { color: #17324d; }
 .study-plan-layout { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 1.5rem; align-items: start; margin-bottom: 1.5rem; }
 .study-plan-panel { padding: 1rem; border: 1px solid #cbd5d1; border-radius: 6px; }
 .study-plan-panel h2 { margin: 0 0 0.75rem; font-size: 1.15rem; }
+.plan-out-of-date p { margin: 0 0 0.5rem; font-weight: 600; }
+.plan-out-of-date ul { margin: 0 0 0.75rem; padding-left: 1.25rem; }
+.plan-out-of-date form { margin: 0; }
 
 /* The week grid. --block is one hour's height and --head the day names' row, so the
    hour labels and the blocks always line up. Each day is at least 40px wide (above the
