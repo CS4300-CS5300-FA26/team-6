@@ -62,14 +62,24 @@ def try_reserve_ai_call(user):
     return reserve_ai_call(user)
 
 
+def ai_call_quota_status(user):
+    """Return (quota_reached, quota_status_unavailable) without raising database errors."""
+    try:
+        cutoff = timezone.now() - ROLLING_WINDOW
+        EffortEstimateAICall.objects.filter(
+            user=user,
+            created_at__lt=cutoff,
+        ).delete()
+        reached = EffortEstimateAICall.objects.filter(
+            user=user,
+            created_at__gte=cutoff,
+        ).count() >= AI_CALL_LIMIT
+        return reached, False
+    except DatabaseError:
+        return True, True
+
+
 def ai_call_quota_reached(user):
-    """Return whether a user is currently at or above the quota limit."""
-    cutoff = timezone.now() - ROLLING_WINDOW
-    EffortEstimateAICall.objects.filter(
-        user=user,
-        created_at__lt=cutoff,
-    ).delete()
-    return EffortEstimateAICall.objects.filter(
-        user=user,
-        created_at__gte=cutoff,
-    ).count() >= AI_CALL_LIMIT
+    """Compatibility helper: return whether usage is at the limit."""
+    reached, _unavailable = ai_call_quota_status(user)
+    return reached

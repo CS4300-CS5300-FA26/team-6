@@ -6,7 +6,6 @@ import requests
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ImproperlyConfigured, ValidationError
-from django.db import DatabaseError
 from django.http import FileResponse, Http404, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -37,7 +36,7 @@ from .forms import EffortEstimateForm
 from .effort_estimation import (
     AI_CALL_LIMIT,
     EffortEstimationQuotaUnavailable,
-    ai_call_quota_reached,
+    ai_call_quota_status,
     reserve_ai_call,
 )
 from study_plan.effort_estimation import estimate_and_save_assignment_effort
@@ -502,10 +501,7 @@ def edit_effort_estimate(request, course_id, assignment_id):
                         local_assignment.effort_estimate_source
                     )
                     form = EffortEstimateForm(instance=local_assignment)
-                    try:
-                        quota_reached = ai_call_quota_reached(request.user)
-                    except DatabaseError:
-                        quota_reached = True
+                    quota_reached, quota_status_unavailable = ai_call_quota_status(request.user)
         else:
             # Unknown actions cannot trigger AI or mutate estimate data.
             form = EffortEstimateForm(
@@ -532,14 +528,10 @@ def edit_effort_estimate(request, course_id, assignment_id):
         else:
             form = EffortEstimateForm()
 
-    if quota_status_unavailable:
-        quota_reached = True
+    if not quota_status_unavailable:
+        quota_reached, quota_status_unavailable = ai_call_quota_status(request.user)
     else:
-        try:
-            quota_reached = ai_call_quota_reached(request.user)
-        except DatabaseError:
-            quota_reached = True
-            quota_status_unavailable = True
+        quota_reached = True
 
     # Display the manual effort-estimate form.
     return render(
