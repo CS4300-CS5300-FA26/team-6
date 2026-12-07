@@ -172,6 +172,7 @@ def _recalculate(request, course_id):
     except Refused as refused:
         # Redrawn with the reason, like a Django form shown again; htmx skips a 400's body
         shown = refused.shown
+        current = refused.sandbox or current
     if current is None:
         return HttpResponseBadRequest("That change isn't possible in this sandbox.")
     _save_current(request, course_id, current)

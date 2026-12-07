@@ -23,11 +23,15 @@ CANVAS_ASSIGNMENTS_INSIDE = ("Move its Canvas assignments out first, "
 
 
 class Refused(Exception):
-    """A change I typed that can't be made, with what to show me about it."""
+    """A change I typed that can't be made, with what to show me about it.
+
+    sandbox is what to keep anyway: the weights the click sent, which were valid.
+    """
 
     def __init__(self, shown):
         super().__init__(shown)
         self.shown = shown
+        self.sandbox = None
 
 
 def ceilings(starting_rows, rows):
@@ -224,6 +228,16 @@ def adjusted(starting, current, action, data):
     if action == "reset-all":
         return starting
     current = _with_sent_weights(current, data)
+    try:
+        return _clicked(starting, current, action, data)
+    except Refused as refused:
+        # The click is refused, but the weights it sent were valid, so the redraw keeps them
+        refused.sandbox = current
+        raise
+
+
+def _clicked(starting, current, action, data):
+    """My sandbox after one click, once the weights it sent are in."""
     if action == "new-category":
         return _with_category(starting, current, data)
     if action in MODES:
