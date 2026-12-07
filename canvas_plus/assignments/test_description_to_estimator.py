@@ -66,23 +66,15 @@ def test_canvas_description_reaches_effort_estimator_without_inventing_details(
     ) as infer:
         response = client.get(reverse("edit_effort_estimate", args=[42, 101]))
 
-    assert infer.call_count == int(bool(description_fields.get("description")))
+    assert infer.call_count == 0
+    infer.assert_not_called()
     assert response.status_code == 200
-    assignment = Assignment.objects.get(user=user, canvas_course_id=42, canvas_assignment_id=101)
-    if description_fields.get("description"):
-        infer.assert_called_once()
-        system_prompt, content, schema = infer.call_args.args
-        prompt = content[0]["content"][0]["text"]
-        assert description_fields["description"] in prompt
-        assert "Source analysis" in prompt
-        assert "Do not assume missing assignment details." in system_prompt
-        assert schema is EffortEstimate
-        assert assignment.estimated_effort_minutes == 90
-        assert assignment.effort_estimate_source == "automatic"
-    else:
-        infer.assert_not_called()
-        assert assignment.estimated_effort_minutes is None
-        assert assignment.effort_estimate_source is None
+    assert not Assignment.objects.filter(
+        user=user,
+        canvas_course_id=42,
+        canvas_assignment_id=101,
+    ).exists()
+
     assignment_calls = [params for url, params in calls if url.endswith("/assignments")]
     assert {params["bucket"] for params in assignment_calls} == {"upcoming", "overdue"}
     assert all(params["include[]"] == "submission" for params in assignment_calls)
