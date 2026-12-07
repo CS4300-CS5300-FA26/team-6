@@ -664,11 +664,10 @@ def test_automatic_estimation_quota_allows_twenty_and_blocks_twenty_first(
 
     assert estimate_mock.call_count == 20
     quota_status_mock.assert_not_called()
-    assert responses[18].context["quota_reached"] is False
-    assert responses[18].context["quota_status_unavailable"] is False
-    assert responses[19].status_code == 200
-    assert responses[19].context["quota_reached"] is True
-    assert responses[19].context["quota_status_unavailable"] is False
+    assert responses[18].status_code == 302
+    assert responses[19].status_code == 302
+    assert responses[18]["Location"] == reverse("assignment_list")
+    assert responses[19]["Location"] == reverse("assignment_list")
     assert responses[20].status_code == 200
     assert responses[20].context["quota_reached"] is True
     assert responses[20].context["quota_status_unavailable"] is False

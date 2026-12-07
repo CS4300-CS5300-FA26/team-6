@@ -481,7 +481,8 @@ def edit_effort_estimate(request, course_id, assignment_id):
             except EffortEstimationQuotaUnavailable:
                 messages.error(
                     request,
-                    "Automatic estimation is temporarily unavailable because usage could not be verified.",
+                    "Automatic estimation is temporarily unavailable because "
+                    "usage could not be verified.",
                 )
                 form = EffortEstimateForm(instance=local_assignment)
                 quota_reached = True
@@ -490,7 +491,8 @@ def edit_effort_estimate(request, course_id, assignment_id):
                 if not quota_reserved:
                     messages.error(
                         request,
-                        "Automatic estimation limit reached. Please try again later or enter an estimate manually.",
+                        "Automatic estimation limit reached. Please try again "
+                        "later or enter an estimate manually.",
                     )
                     form = EffortEstimateForm(instance=local_assignment)
                     quota_reached = True
@@ -510,18 +512,22 @@ def edit_effort_estimate(request, course_id, assignment_id):
                     try:
                         estimate = estimate_and_save_assignment_effort(
                             assignment=local_assignment,
-                            assignment_information=canvas_assignment.get("description"),
+                            assignment_information=canvas_assignment.get(
+                                "description"
+                            ),
                         )
                         if estimate is not None:
                             return redirect("assignment_list")
                         messages.info(
                             request,
-                            "Automatic estimation was unavailable. Please enter an estimate manually.",
+                            "Automatic estimation was unavailable. Please "
+                            "enter an estimate manually.",
                         )
                     except AIInferenceError:
                         messages.error(
                             request,
-                            "Automatic estimation is unavailable. Please enter an estimate manually.",
+                            "Automatic estimation is unavailable. Please "
+                            "enter an estimate manually.",
                         )
 
                     canvas_assignment["estimated_effort_minutes"] = (
