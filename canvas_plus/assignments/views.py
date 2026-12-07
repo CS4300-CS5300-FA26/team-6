@@ -39,7 +39,10 @@ from .effort_estimation import (
     ai_call_quota_status,
     reserve_ai_call,
 )
-from study_plan.effort_estimation import estimate_and_save_assignment_effort
+from study_plan.effort_estimation import (
+    estimate_and_save_assignment_effort,
+    is_eligible_for_automatic_estimate,
+)
 from study_plan.exceptions import StudyPlanError
 from study_plan.generate import generate_plan
 
@@ -419,7 +422,28 @@ def edit_effort_estimate(request, course_id, assignment_id):
         # Handle only explicit state-changing POST actions.
         action = request.POST["action"]
 
-        if action == "manual":
+        if action == "automatic" and not is_eligible_for_automatic_estimate(
+            canvas_assignment.get("title"),
+            canvas_assignment.get("due_date"),
+            canvas_assignment.get("description"),
+        ):
+            messages.info(
+                request,
+                "Automatic estimation was unavailable. Please enter an estimate manually.",
+            )
+            form = EffortEstimateForm(instance=local_assignment)
+            canvas_assignment["estimated_effort_minutes"] = (
+                local_assignment.estimated_effort_minutes
+                if local_assignment is not None
+                else None
+            )
+            canvas_assignment["effort_estimate_source"] = (
+                local_assignment.effort_estimate_source
+                if local_assignment is not None
+                else None
+            )
+
+        elif action == "manual":
             # If no local row exists yet, create an unsaved Assignment
             # from the verified Canvas snapshot.
             if local_assignment is None:

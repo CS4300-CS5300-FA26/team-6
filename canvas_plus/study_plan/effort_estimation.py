@@ -24,6 +24,17 @@ and a short explanation for the estimate.
 """.strip()
 
 
+def is_eligible_for_automatic_estimate(title, due_date, assignment_information):
+    """Return whether the assignment contains the minimum information for estimation."""
+    return bool(
+        title
+        and str(title).strip()
+        and due_date is not None
+        and assignment_information
+        and str(assignment_information).strip()
+    )
+
+
 def estimate_assignment_effort(
     title,
     due_date,
@@ -36,19 +47,11 @@ def estimate_assignment_effort(
     fall back to manual student entry.
     """
 
-    # A title is required so the model knows what assignment
-    # it is evaluating.
-    if not title or not str(title).strip():
-        return None
-
-    # The acceptance criteria specifically call for an assignment
-    # with a due date. If one is unavailable, require manual entry.
-    if due_date is None:
-        return None
-
-    # The AI needs assignment details beyond only a title and due date
-    # to make a meaningful effort estimate.
-    if not assignment_information or not str(assignment_information).strip():
+    if not is_eligible_for_automatic_estimate(
+        title,
+        due_date,
+        assignment_information,
+    ):
         return None
 
     # Build the user-facing prompt from the available assignment data.
