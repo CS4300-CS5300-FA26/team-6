@@ -33,6 +33,7 @@ dev = [
     "pytest-django==4.14.0",
     "behave-django",
     "beautifulsoup4==4.15.0",
+    "soupsieve>=4.0.0",
 ]
 
 [tool.pytest.ini_options]
