@@ -17,6 +17,43 @@ def test_scripts_are_removed():
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("markup", [
+    '<img src="https://tracker.example/pixel.png">',
+    '<img src="http://tracker.example/pixel.png">',
+    '<img src="//tracker.example/pixel.png">',
+    '<img src="https://canvas.example.edu/files/9/preview">',
+    '<img src="/static/../redirect?next=https://tracker.example">',
+    '<img src="/static/%2e%2e/redirect">',
+    '<img src="/static/\\\\tracker.example/pixel.png">',
+    '<img src=https://tracker.example/pixel.png onerror=alert(1)>',
+    '<img src="&#104;ttps://tracker.example/pixel.png"',
+    '<img src="/redirect?url=https://tracker.example/pixel.png">',
+    '<img src="data:image/png;base64,AAAA">',
+])
+def test_untrusted_image_sources_do_not_survive(markup):
+    """Image URLs that could contact another host never reach the browser."""
+    cleaned = clean_syllabus(f"<p>Policy {markup}</p>", CANVAS, 7)
+
+    assert "Policy" in cleaned
+    assert "src=" not in cleaned
+    assert "onerror" not in cleaned
+
+
+@pytest.mark.unit
+def test_local_static_image_is_preserved_without_external_srcset():
+    """Local images render, but alternative remote image sources do not."""
+    cleaned = clean_syllabus(
+        '<p>Policy <img src="/static/images/logo.png" alt="Logo" '
+        'srcset="https://tracker.example/pixel.png 2x"></p>', CANVAS, 7,
+    )
+
+    assert 'src="/static/images/logo.png"' in cleaned
+    assert 'alt="Logo"' in cleaned
+    assert "srcset" not in cleaned
+    assert "tracker.example" not in cleaned
+
+
+@pytest.mark.unit
 def test_this_courses_file_links_point_to_canvas_plus():
     """A file in this course links to its Canvas+ viewer instead of Canvas."""
     cleaned = clean_syllabus(
