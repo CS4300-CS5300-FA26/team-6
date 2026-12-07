@@ -215,6 +215,17 @@ class CanvasChangedTests(SaveTestCase):
         self.assertEqual(self.status(saved), "Saved")
         self.assertEqual(self.notes(self.reopen()), [])
 
+    def test_reset_to_canvas_clears_the_notes(self, _list_courses):
+        """After Reset to Canvas I see what Canvas has, so there's nothing left to say."""
+        self.save({"score-12": "100"})
+
+        def graded(exams, _homework, _groups):
+            exams["assignments"][1]["submission"]["score"] = 150
+
+        reset = self.click(self.reopen_after(graded), "reset-all")
+
+        self.assertEqual(self.notes(reset), [])
+
     def test_an_assignment_canvas_adds_appears_at_full_marks(self, _list_courses):
         """A new assignment shows in its Canvas category at full marks, next to my changes."""
         self.save({"score-12": "100"})
