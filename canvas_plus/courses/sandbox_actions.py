@@ -212,7 +212,9 @@ def _with_sent_weights(sandbox, data):
     categories, refused = [], None
     for category in sandbox.categories:
         value = data.get(f"weight-{category.id}")
-        if value is None:  # a request without the boxes, like a test's or Behave's
+        # A box I haven't changed, which may show a weight from Canvas like 33.333 that I
+        # couldn't type; or a request without the boxes, like a test's or Behave's
+        if value is None or value.strip() == exact(category.weight):
             categories.append(category)
             continue
         try:
