@@ -41,11 +41,11 @@
         {% else %}
             <p>Automatic estimation limit reached. You have used all {{ ai_call_limit }} calls in the last 60 minutes.</p>
         {% endif %}
-        <button type="submit" name="action" value="automatic" disabled>
+        <button type="submit" name="action" value="automatic" formnovalidate disabled>
             Estimate for me
         </button>
     {% else %}
-        <button type="submit" name="action" value="automatic">
+        <button type="submit" name="action" value="automatic" formnovalidate>
             Estimate for me
         </button>
     {% endif %}

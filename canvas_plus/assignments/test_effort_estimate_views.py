@@ -218,6 +218,36 @@ def test_anonymous_student_is_redirected_to_login(client):
 
 
 @pytest.mark.django_db
+def test_automatic_estimate_bypasses_browser_validation(client):
+    """Automatic submission bypasses field constraints; manual input remains validated."""
+    user = get_user_model().objects.create_user(username="blank-estimate-owner")
+    assignment = Assignment.objects.create(
+        user=user,
+        canvas_course_id=1004,
+        canvas_assignment_id=2004,
+        title="Programming Assignment",
+        course="CS4300",
+    )
+    client.force_login(user)
+    edit_url = reverse("edit_effort_estimate", args=[1004, 2004])
+
+    response = client.get(edit_url)
+
+    assert response.status_code == 200
+    assert response.context["form"]["estimated_effort_minutes"].value() is None
+    assert not response.context["form"].fields["estimated_effort_minutes"].required
+    assert b'value="automatic" formnovalidate' in response.content
+    assert b'value="manual" formnovalidate' not in response.content
+
+    response = client.post(edit_url, {"action": "manual", "estimated_effort_minutes": ""})
+
+    assignment.refresh_from_db()
+    assert response.status_code == 200
+    assert b"greater than zero" in response.content
+    assert assignment.estimated_effort_minutes is None
+
+
+@pytest.mark.django_db
 def test_invalid_effort_estimate_is_not_saved(client):
     """An invalid manual estimate should be rejected."""
 
@@ -652,7 +682,7 @@ def test_quota_status_unavailable_disables_automatic_without_false_limit_claim(
 
     assert response.status_code == 200
     assert response.context["quota_status_unavailable"] is True
-    assert b'name="action" value="automatic" disabled' in response.content
+    assert b'name="action" value="automatic" formnovalidate disabled' in response.content
     assert b"could not be verified" in response.content.lower()
     assert b"you have used all" not in response.content.lower()
     quota_status_mock.assert_called_once_with(user)
@@ -685,7 +715,7 @@ def test_quota_limit_disables_automatic_button_but_keeps_manual_available(client
     assert response.status_code == 200
     assert b'name="action" value="manual"' in response.content
     assert b"Save Estimate" in response.content
-    assert b'name="action" value="automatic" disabled' in response.content
+    assert b'name="action" value="automatic" formnovalidate disabled' in response.content
     assert b"Automatic estimation limit reached" in response.content
 
 
@@ -729,7 +759,7 @@ def test_quota_status_controls_and_manual_save(estimate_mock, usage_count):
     disabled = " disabled" if usage_count == 20 else ""
     assertions.assertContains(
         response,
-        f'<button type="submit" name="action" value="automatic"{disabled}>'
+        f'<button type="submit" name="action" value="automatic" formnovalidate{disabled}>'
         'Estimate for me</button>',
         html=True,
     )
