@@ -312,6 +312,20 @@ class EditCategoryTests(CategoryTestCase):
         response = self.post({"action": "category_off-2"})
         self.assertIn("Weight 50%", self.category(response, "Exams").get_text(" "))
 
+    def test_a_bad_weight_keeps_the_good_ones_sent_with_it(self, _list_courses):
+        """A bad weight stops the click and says why, but other weights sent with it that are
+        good are kept, whichever box comes first."""
+        page = self.client.get(self.url)
+
+        response = self.click(page, "category_off-1", {"weight-1": "30", "weight-2": "abc"})
+
+        self.assertEqual(alerts(self.category(response, "Homework")), [WEIGHT_PROBLEM])
+        self.assertEqual(self.box(response, "weight-1")["value"], "30")
+        self.assertEqual(self.box(response, "weight-2")["value"], "40")
+        self.assertNotIn("is-off", self.category(response, "Exams")["class"])
+        response = self.post({"action": "category_off-2"})
+        self.assertIn("Weight 30%", self.category(response, "Exams").get_text(" "))
+
     def test_total_points_course_has_no_weight_boxes(self, _list_courses):
         """Weights don't count, so only the name can be edited."""
         self.canvas_grade.return_value = {**CANVAS_GRADE, "apply_assignment_group_weights": False}
@@ -485,11 +499,17 @@ class DeleteCategoryTests(CategoryTestCase):
         self.assertEqual(self.grade(response), STARTING_GRADE)
 
     def test_an_empty_canvas_category_comes_back_only_with_reset(self, _list_courses):
-        """Deleting Canvas's empty Quizzes says how to get it back, and Reset to Canvas does."""
+        """Deleting Canvas's empty Quizzes says how to get it back, and Reset to Canvas does.
+
+        Quizzes has no Canvas assignments to reset, so only Exams offers that way back.
+        """
         self.canvas_groups.return_value = [*GROUPS, EMPTY_QUIZZES]
         page = self.client.get(self.url)
         self.assertEqual(self.delete_button(page, "Quizzes")["hx-confirm"],
                          "Delete Quizzes? Its made-up assignments go too. A Canvas category "
+                         "comes back with Reset to Canvas.")
+        self.assertEqual(self.delete_button(page, "Exams")["hx-confirm"],
+                         "Delete Exams? Its made-up assignments go too. A Canvas category "
                          "comes back with Reset to Canvas, or when you reset one of its "
                          "assignments.")
 
