@@ -216,7 +216,7 @@ class AttachmentActionTests(MediaRootTestCase):
         """A storage deletion error after commit is logged and does not break removal."""
         storage = self.study_file.file.storage
         with patch.object(storage, "delete", side_effect=RuntimeError("Storage down")):
-            with self.assertLogs("assignments.uploads", level="ERROR"):
+            with self.assertLogs("assignments.signals", level="ERROR"):
                 with self.captureOnCommitCallbacks(execute=True):
                     response = self.client.post(self.url("remove_attachment"))
         self.assertRedirects(response, reverse("assignment_list"))
