@@ -26,6 +26,7 @@ from django.contrib.auth import get_user_model
 from django.utils import timezone
 from assignments.models import Assignment
 from django.urls import reverse
+from django.test import Client
 
 @given("an assignment has enough information for an effort estimate")
 def step_complete_assignment_information(context):
@@ -237,6 +238,143 @@ def step_no_automatic_estimate_created(context):
 
     # The estimation step should have stored its result on the context.
     assert context.effort_estimate is None
+
+
+@given("a signed-in student and a Canvas assignment with no local assignment")
+def step_signed_in_student_canvas_assignment_no_local(context):
+    """Create a signed-in student and a mocked verified Canvas assignment."""
+    context.user = get_user_model().objects.create_user(
+        username=f"behave-readonly-{get_user_model().objects.count()}",
+    )
+    context.client = Client()
+    context.client.force_login(context.user)
+    context.canvas_course_id = 7001
+    context.canvas_assignment_id = 8001
+
+
+@given("a signed-in student and an existing local assignment with an effort estimate")
+def step_signed_in_student_existing_estimate(context):
+    """Create a signed-in owner with a local assignment estimate."""
+    context.user = get_user_model().objects.create_user(
+        username=f"behave-existing-{get_user_model().objects.count()}",
+    )
+    context.assignment = Assignment.objects.create(
+        user=context.user,
+        canvas_course_id=7002,
+        canvas_assignment_id=8002,
+        title="Existing Behave Assignment",
+        course="CS4300",
+        due_date=timezone.now(),
+        description="Complete the existing assignment.",
+        estimated_effort_minutes=90,
+        effort_estimate_source="automatic",
+    )
+    context.canvas_course_id = context.assignment.canvas_course_id
+    context.canvas_assignment_id = context.assignment.canvas_assignment_id
+    context.client = Client()
+    context.client.force_login(context.user)
+
+
+@when("the student opens the effort estimate page")
+def step_open_effort_estimate_page(context):
+    """GET the effort-estimate page with Canvas loading mocked."""
+    edit_url = reverse("edit_effort_estimate", args=[context.canvas_course_id, context.canvas_assignment_id])
+    with patch("assignments.views.load_canvas_context") as load_context:
+        load_context.return_value = {
+            "assignments": [{
+                "canvas_assignment_id": context.canvas_assignment_id,
+                "canvas_course_id": context.canvas_course_id,
+                "title": "Behave Assignment",
+                "course_name": "CS4300",
+                "due_date": timezone.now(),
+                "submitted": False,
+                "priority": "Normal",
+                "description": "Complete the Behave assignment.",
+            }],
+            "canvas_connection_expired": False,
+            "canvas_connection_missing": False,
+            "assignments_unavailable": False,
+            "assignments_unavailable_message": "",
+        }
+        with patch("assignments.views.estimate_and_save_assignment_effort") as estimate:
+            with patch("study_plan.effort_estimation.infer") as infer:
+                context.response = context.client.get(edit_url)
+                context.estimator_was_called = estimate.called
+                context.inference_was_called = infer.called
+
+
+@then("the effort page should render successfully")
+def step_effort_page_rendered(context):
+    assert context.response.status_code == 200
+
+
+@then("no local assignment or estimate should be created")
+def step_no_local_assignment_or_estimate(context):
+    assert not Assignment.objects.filter(
+        user=context.user,
+        canvas_course_id=context.canvas_course_id,
+        canvas_assignment_id=context.canvas_assignment_id,
+    ).exists()
+    assert not getattr(context, "estimator_was_called", False)
+    assert not getattr(context, "inference_was_called", False)
+
+
+@when("the student sends HEAD and OPTIONS requests to the effort page")
+def step_safe_effort_methods(context):
+    edit_url = reverse("edit_effort_estimate", args=[context.canvas_course_id, context.canvas_assignment_id])
+    with patch("assignments.views.estimate_and_save_assignment_effort") as estimate:
+        with patch("study_plan.effort_estimation.infer") as infer:
+            context.head_response = context.client.head(edit_url)
+            context.options_response = context.client.options(edit_url)
+            context.estimator_was_called = estimate.called
+            context.inference_was_called = infer.called
+
+
+@then("the requests should render or describe the allowed effort page behavior")
+def step_safe_responses(context):
+    assert context.head_response.status_code == 200
+    assert context.options_response.status_code == 200
+
+
+@then("the existing estimate should remain unchanged")
+def step_existing_estimate_unchanged(context):
+    context.assignment.refresh_from_db()
+    assert context.assignment.estimated_effort_minutes == 90
+    assert context.assignment.effort_estimate_source == "automatic"
+    assert not getattr(context, "estimator_was_called", False)
+    assert not getattr(context, "inference_was_called", False)
+
+
+@when("the student sends PUT, PATCH, and DELETE requests to the effort page")
+def step_unsupported_effort_methods(context):
+    edit_url = reverse("edit_effort_estimate", args=[context.canvas_course_id, context.canvas_assignment_id])
+    with patch("assignments.views.load_canvas_context") as load_context:
+        with patch("assignments.views.estimate_and_save_assignment_effort") as estimate:
+            with patch("study_plan.effort_estimation.infer") as infer:
+                context.unsupported_responses = {
+                    method: getattr(context.client, method)(edit_url)
+                    for method in ("put", "patch", "delete")
+                }
+                context.estimator_was_called = estimate.called
+                context.inference_was_called = infer.called
+                context.load_canvas_was_called = load_context.called
+
+
+@then("each unsupported request should return 405")
+def step_unsupported_responses_405(context):
+    assert all(response.status_code == 405 for response in context.unsupported_responses.values())
+
+
+@then("unsupported methods should create no local assignment or estimate")
+def step_no_side_effect_after_unsupported(context):
+    assert not Assignment.objects.filter(
+        user=context.user,
+        canvas_course_id=context.canvas_course_id,
+        canvas_assignment_id=context.canvas_assignment_id,
+    ).exists()
+    assert not getattr(context, "load_canvas_was_called", False)
+    assert not getattr(context, "estimator_was_called", False)
+    assert not getattr(context, "inference_was_called", False)
 
 
 @then("the manual effort estimate should be saved as 60 minutes")

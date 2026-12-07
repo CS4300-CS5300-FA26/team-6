@@ -21,4 +21,27 @@ Feature: Assignment effort estimation
     Given the student has an assignment with an estimated effort of 90 minutes
     When the student changes the effort estimate to 120 minutes through the edit page
     Then the new effort estimate should be saved as 120 minutes
-    
+
+  Scenario: Opening the effort page creates no local assignment
+    Given a signed-in student and a Canvas assignment with no local assignment
+    When the student opens the effort estimate page
+    Then the effort page should render successfully
+    And no local assignment or estimate should be created
+
+  Scenario: Safe methods leave effort estimates unchanged
+    Given a signed-in student and an existing local assignment with an effort estimate
+    When the student sends HEAD and OPTIONS requests to the effort page
+    Then the requests should render or describe the allowed effort page behavior
+    And the existing estimate should remain unchanged
+
+  Scenario: Unsupported methods are rejected without side effects
+    Given a signed-in student and a Canvas assignment with no local assignment
+    When the student sends PUT, PATCH, and DELETE requests to the effort page
+    Then each unsupported request should return 405
+    And unsupported methods should create no local assignment or estimate
+
+  Scenario: Opening an existing estimate page preserves the estimate
+    Given a signed-in student and an existing local assignment with an effort estimate
+    When the student opens the effort estimate page
+    Then the effort page should render successfully
+    And the existing estimate should remain unchanged
