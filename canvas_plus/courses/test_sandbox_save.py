@@ -215,6 +215,24 @@ class CanvasChangedTests(SaveTestCase):
         self.assertEqual(self.status(saved), "Saved")
         self.assertEqual(self.notes(self.reopen()), [])
 
+    def test_a_note_goes_when_canvas_changes_back(self, _list_courses):
+        """A note says how Canvas differs from my save now; once Canvas changes back, my save
+        matches it again, so there's no note and my setup is saved."""
+        self.save({"score-12": "100"})
+
+        def graded(exams, _homework, _groups):
+            exams["assignments"][1]["submission"]["score"] = 150
+
+        self.assertEqual(len(self.notes(self.reopen_after(graded))), 1)
+        self.canvas_groups.return_value = GROUPS
+
+        # Still signed in, so a note kept from the last visit could carry over; it mustn't
+        revisited = self.client.get(self.url)
+
+        self.assertEqual(self.notes(revisited), [])
+        self.assertEqual(self.status(revisited), "Saved")
+        self.assertEqual(self.slider(revisited, "Final")["value"], "100")
+
     def test_reset_to_canvas_clears_the_notes(self, _list_courses):
         """After Reset to Canvas I see what Canvas has, so there's nothing left to say."""
         self.save({"score-12": "100"})
