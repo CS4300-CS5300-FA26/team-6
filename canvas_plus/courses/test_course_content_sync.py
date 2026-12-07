@@ -1,11 +1,20 @@
 """Tests for synchronizing searchable Canvas course content."""
 
+from unittest.mock import patch
+
 import pytest
 
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 
+from accounts.canvas_client import CanvasAPIError
+from accounts.models import CanvasConnection
 from courses.models import CourseContent
-from courses.sync import sync_canvas_course_content
+from courses.sync import (
+    index_canvas_course_content,
+    index_canvas_course_content_if_needed,
+    sync_canvas_course_content,
+)
 
 
 @pytest.mark.django_db
@@ -153,3 +162,504 @@ def test_sync_updates_content_without_creating_duplicates():
     content = CourseContent.objects.get(user=user)
 
     assert content.title == "Week 5 Revised"
+
+@pytest.mark.django_db
+def test_sync_keeps_student_content_separate():
+    """Synchronizing one student's content must not affect another."""
+
+    # Create two students enrolled in the same course.
+    first_user = get_user_model().objects.create_user(
+        username="first-sync-student",
+    )
+    second_user = get_user_model().objects.create_user(
+        username="second-sync-student",
+    )
+
+    course = {"id": 42, "name": "CS 4300"}
+
+    # Synchronize content for the first student.
+    sync_canvas_course_content(
+        user=first_user,
+        course=course,
+        modules=[{"id": 101, "name": "Original Module"}],
+        pages=[],
+        announcements=[],
+        base_url="https://canvas.example.edu",
+    )
+
+    # Synchronize content for the second student.
+    sync_canvas_course_content(
+        user=second_user,
+        course=course,
+        modules=[{"id": 101, "name": "Updated Module"}],
+        pages=[],
+        announcements=[],
+        base_url="https://canvas.example.edu",
+    )
+
+    # Verify each student has an independent record.
+    assert CourseContent.objects.count() == 2
+
+    assert CourseContent.objects.get(
+        user=first_user,
+    ).title == "Original Module"
+
+    assert CourseContent.objects.get(
+        user=second_user,
+    ).title == "Updated Module"
+
+@pytest.mark.django_db
+def test_sync_converts_html_to_searchable_text():
+    """HTML content should be converted into readable plain text."""
+
+    # Create the student and course.
+    user = get_user_model().objects.create_user(
+        username="html-sync-student",
+    )
+
+    course = {"id": 42, "name": "CS 4300"}
+
+    # Synchronize a page containing HTML tags and entities.
+    sync_canvas_course_content(
+        user=user,
+        course=course,
+        modules=[],
+        pages=[
+            {
+                "page_id": 201,
+                "url": "study-guide",
+                "title": "Study Guide",
+                "body": (
+                    "<p>Review <strong>sorting</strong>"
+                    " &amp; searching.</p>"
+                ),
+            },
+        ],
+        announcements=[],
+        base_url="https://canvas.example.edu",
+    )
+
+    # Verify only searchable text remains.
+    content = CourseContent.objects.get(user=user)
+
+    assert content.body == "Review sorting & searching."
+
+@pytest.mark.django_db
+def test_sync_encodes_page_url():
+    """Special characters in page slugs should be URL encoded."""
+
+    # Create the student and course.
+    user = get_user_model().objects.create_user(
+        username="url-sync-student",
+    )
+
+    course = {"id": 42, "name": "CS 4300"}
+
+    # Synchronize a page containing special URL characters.
+    sync_canvas_course_content(
+        user=user,
+        course=course,
+        modules=[],
+        pages=[
+            {
+                "page_id": 201,
+                "url": "week 5/review#exam",
+                "title": "Exam Review",
+                "body": "Review course material.",
+            },
+        ],
+        announcements=[],
+        base_url="https://canvas.example.edu/",
+    )
+
+    # Verify special characters cannot alter the URL structure.
+    content = CourseContent.objects.get(user=user)
+
+    assert content.canvas_url == (
+        "https://canvas.example.edu/courses/42/"
+        "pages/week%205%2Freview%23exam"
+    )
+
+@pytest.mark.django_db
+def test_sync_rolls_back_partial_database_changes():
+    """A synchronization failure should roll back partial changes."""
+
+    # Create the student and course.
+    user = get_user_model().objects.create_user(
+        username="rollback-sync-student",
+    )
+
+    course = {"id": 42, "name": "CS 4300"}
+
+    # Preserve the original database operation.
+    original_update = CourseContent.objects.update_or_create
+
+    def fail_on_page(*args, **kwargs):
+        """Simulate a failure after the module has been stored."""
+
+        # Allow the module to be saved but reject the page.
+        if kwargs.get("content_type") == "page":
+            raise RuntimeError("Simulated synchronization failure")
+
+        return original_update(*args, **kwargs)
+
+    # Simulate a failure partway through synchronization.
+    with patch(
+        "courses.sync.CourseContent.objects.update_or_create",
+        side_effect=fail_on_page,
+    ):
+        with pytest.raises(
+            RuntimeError,
+            match="Simulated synchronization failure",
+        ):
+            sync_canvas_course_content(
+                user=user,
+                course=course,
+                modules=[
+                    {"id": 101, "name": "Week 5"},
+                ],
+                pages=[
+                    {
+                        "page_id": 201,
+                        "url": "study-guide",
+                        "title": "Study Guide",
+                        "body": "Review course material.",
+                    },
+                ],
+                announcements=[],
+                base_url="https://canvas.example.edu",
+            )
+
+    # The transaction should undo the previously saved module.
+    assert CourseContent.objects.filter(user=user).count() == 0
+
+@pytest.mark.django_db
+def test_index_canvas_course_content():
+    """Retrieve and index Canvas content across multiple courses."""
+
+    # Create the student who owns the indexed content.
+    user = get_user_model().objects.create_user(
+        username="course-index-student",
+    )
+
+    # Simulate two active Canvas courses.
+    courses = [
+        {"id": 42, "name": "CS 4300"},
+        {"id": 43, "name": "Cybersecurity Metrics"},
+    ]
+
+    # Simulate module retrieval for each course.
+    modules = [
+        [{"id": 101, "name": "Software Engineering"}],
+        [{"id": 102, "name": "Vulnerability Metrics"}],
+    ]
+
+    # Simulate page retrieval for each course.
+    pages = [
+        [
+            {
+                "page_id": 201,
+                "url": "software-review",
+                "title": "Software Review",
+                "body": "<p>Review software testing.</p>",
+            },
+        ],
+        [
+            {
+                "page_id": 202,
+                "url": "cvss-review",
+                "title": "CVSS Review",
+                "body": "<p>Review vulnerability scoring.</p>",
+            },
+        ],
+    ]
+
+    # Mock Canvas API retrieval without making network requests.
+    with (
+        patch(
+            "courses.sync.canvas_base_url",
+            return_value="https://canvas.example.edu",
+        ),
+        patch(
+            "courses.sync.list_course_modules",
+            side_effect=modules,
+        ) as mock_modules,
+        patch(
+            "courses.sync.list_course_pages",
+            side_effect=pages,
+        ) as mock_pages,
+        patch(
+            "courses.sync.list_course_announcements",
+            return_value=[],
+        ) as mock_announcements,
+    ):
+        index_canvas_course_content(
+            user=user,
+            token="test-token",
+            courses=courses,
+        )
+
+    # Verify all content types were requested for both courses.
+    assert mock_modules.call_count == 2
+    assert mock_pages.call_count == 2
+    assert mock_announcements.call_count == 2
+
+    # Verify the retrieved content was stored locally.
+    assert CourseContent.objects.filter(user=user).count() == 4
+
+    # Confirm content is associated with the correct courses.
+    assert CourseContent.objects.filter(
+        user=user,
+        canvas_course_id=42,
+    ).count() == 2
+
+    assert CourseContent.objects.filter(
+        user=user,
+        canvas_course_id=43,
+    ).count() == 2
+
+    # Verify searchable content survived retrieval and indexing.
+    assert CourseContent.objects.get(
+        user=user,
+        canvas_content_id=202,
+        content_type="page",
+    ).body == "Review vulnerability scoring."
+
+@pytest.mark.django_db
+def test_index_does_not_store_partial_course_content():
+    """A failed API request should prevent partial course indexing."""
+
+    # Create the student and course.
+    user = get_user_model().objects.create_user(
+        username="failed-index-student",
+    )
+
+    courses = [{"id": 42, "name": "CS 4300"}]
+
+    # Allow module retrieval but simulate a failed page request.
+    with (
+        patch(
+            "courses.sync.canvas_base_url",
+            return_value="https://canvas.example.edu",
+        ),
+        patch(
+            "courses.sync.list_course_modules",
+            return_value=[{"id": 101, "name": "Week 5"}],
+        ),
+        patch(
+            "courses.sync.list_course_pages",
+            side_effect=CanvasAPIError("Canvas request failed"),
+        ),
+        patch(
+            "courses.sync.list_course_announcements",
+        ) as mock_announcements,
+    ):
+        # Verify the API failure is propagated to the caller.
+        with pytest.raises(CanvasAPIError):
+            index_canvas_course_content(
+                user=user,
+                token="test-token",
+                courses=courses,
+            )
+
+    # No partial course content should have been stored.
+    assert CourseContent.objects.filter(user=user).count() == 0
+
+    # Further requests should not occur after the failure.
+    mock_announcements.assert_not_called()
+
+@pytest.mark.django_db
+def test_index_handles_empty_course_list():
+    """No active courses should result in no content requests."""
+
+    # Create a student without active Canvas courses.
+    user = get_user_model().objects.create_user(
+        username="empty-index-student",
+    )
+
+    # Mock the API retrieval functions.
+    with (
+        patch(
+            "courses.sync.canvas_base_url",
+            return_value="https://canvas.example.edu",
+        ),
+        patch(
+            "courses.sync.list_course_modules",
+        ) as mock_modules,
+        patch(
+            "courses.sync.list_course_pages",
+        ) as mock_pages,
+        patch(
+            "courses.sync.list_course_announcements",
+        ) as mock_announcements,
+    ):
+        index_canvas_course_content(
+            user=user,
+            token="test-token",
+            courses=[],
+        )
+
+    # No course content requests should have been made.
+    mock_modules.assert_not_called()
+    mock_pages.assert_not_called()
+    mock_announcements.assert_not_called()
+
+    # No indexed records should exist.
+    assert CourseContent.objects.filter(user=user).count() == 0
+
+@pytest.mark.django_db
+def test_index_reuses_canvas_session():
+    """All content requests should reuse the provided HTTP session."""
+
+    # Create the student and course.
+    user = get_user_model().objects.create_user(
+        username="session-index-student",
+    )
+
+    courses = [{"id": 42, "name": "CS 4300"}]
+
+    # Simulate the application's existing HTTP session.
+    session = object()
+
+    # Mock each Canvas content retrieval function.
+    with (
+        patch(
+            "courses.sync.canvas_base_url",
+            return_value="https://canvas.example.edu",
+        ),
+        patch(
+            "courses.sync.list_course_modules",
+            return_value=[],
+        ) as mock_modules,
+        patch(
+            "courses.sync.list_course_pages",
+            return_value=[],
+        ) as mock_pages,
+        patch(
+            "courses.sync.list_course_announcements",
+            return_value=[],
+        ) as mock_announcements,
+    ):
+        index_canvas_course_content(
+            user=user,
+            token="test-token",
+            courses=courses,
+            session=session,
+        )
+
+    # Verify every request received the same HTTP session.
+    mock_modules.assert_called_once_with(
+        "test-token", 42, session=session,
+    )
+
+    mock_pages.assert_called_once_with(
+        "test-token", 42, session=session,
+    )
+
+    mock_announcements.assert_called_once_with(
+        "test-token", 42, session=session,
+    )
+
+@pytest.mark.django_db
+def test_successful_course_indexing_is_cached(settings):
+    """Successful indexing should prevent redundant Canvas requests."""
+
+    # Enable the project's existing in-memory cache configuration.
+    settings.CACHES = settings.LOCMEM_CACHE
+
+    # Clear cached values to isolate the test.
+    cache.clear()
+
+    # Create a student and their Canvas connection.
+    user = get_user_model().objects.create_user(
+        username="cached-index-student",
+    )
+
+    connection = CanvasConnection.objects.create(
+        user=user,
+        canvas_url="https://canvas.example.edu",
+    )
+
+    courses = [{"id": 42, "name": "CS 4300"}]
+
+    # Mock the indexing function to avoid real API requests.
+    with patch(
+        "courses.sync.index_canvas_course_content",
+    ) as mock_index:
+
+        # The first request should perform indexing.
+        first_result = index_canvas_course_content_if_needed(
+            user=user,
+            token="test-token",
+            courses=courses,
+            connection=connection,
+        )
+
+        # The second request should use the cached success state.
+        second_result = index_canvas_course_content_if_needed(
+            user=user,
+            token="test-token",
+            courses=courses,
+            connection=connection,
+        )
+
+    # Verify indexing only occurred once.
+    assert first_result is True
+    assert second_result is False
+    assert mock_index.call_count == 1
+
+    cache.clear()
+
+@pytest.mark.django_db
+def test_failed_course_indexing_can_be_retried(settings):
+    """Failed indexing should not prevent subsequent attempts."""
+
+    # Enable the project's existing in-memory cache configuration.
+    settings.CACHES = settings.LOCMEM_CACHE
+
+    # Clear cached values to isolate the test.
+    cache.clear()
+
+    # Create a student and their Canvas connection.
+    user = get_user_model().objects.create_user(
+        username="retry-index-student",
+    )
+
+    connection = CanvasConnection.objects.create(
+        user=user,
+        canvas_url="https://canvas.example.edu",
+    )
+
+    courses = [{"id": 42, "name": "CS 4300"}]
+
+    # Simulate an initial API failure followed by success.
+    with patch(
+        "courses.sync.index_canvas_course_content",
+        side_effect=[
+            CanvasAPIError("Canvas request failed"),
+            None,
+        ],
+    ) as mock_index:
+
+        # Confirm the first attempt raises an API error.
+        with pytest.raises(CanvasAPIError):
+            index_canvas_course_content_if_needed(
+                user=user,
+                token="test-token",
+                courses=courses,
+                connection=connection,
+            )
+
+        # Confirm a subsequent attempt can succeed.
+        result = index_canvas_course_content_if_needed(
+            user=user,
+            token="test-token",
+            courses=courses,
+            connection=connection,
+        )
+
+    # The failed attempt should not have been cached.
+    assert result is True
+    assert mock_index.call_count == 2
+
+    cache.clear()

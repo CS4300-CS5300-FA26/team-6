@@ -237,11 +237,24 @@ def list_course_pages(token, course_id, session=None):
 
         # Validate each Canvas page before accepting external data.
         for item in page:
+            # Verify the response contains a dictionary.
+            if not isinstance(item, dict):
+                raise CanvasAPIError(
+                    "Canvas returned unexpected page data. Please try again."
+                )
+
+            # Validate the page identifier.
             if (
-                not isinstance(item, dict)
-                or not _readable_id(item.get("page_id"))
+                not _readable_id(item.get("page_id"))
                 or item["page_id"] <= 0
-                or not isinstance(item.get("url"), str)
+            ):
+                raise CanvasAPIError(
+                    "Canvas returned unexpected page data. Please try again."
+                )
+
+            # Validate the searchable fields and page URL.
+            if (
+                not isinstance(item.get("url"), str)
                 or not item["url"].strip()
                 or not isinstance(item.get("title"), str)
                 or not _optional(item.get("body"), str)
@@ -306,18 +319,30 @@ def list_course_announcements(token, course_id, session=None):
 
         # Validate each announcement before accepting external Canvas data.
         for item in page:
+            # Verify the response contains a dictionary.
+            if not isinstance(item, dict):
+                raise CanvasAPIError(
+                    "Canvas returned unexpected announcement data. Please try again."
+                )
+
+            # Validate the announcement identifier.
             if (
-                not isinstance(item, dict)
-                or not _readable_id(item.get("id"))
+                not _readable_id(item.get("id"))
                 or item["id"] <= 0
-                or not isinstance(item.get("title"), str)
+            ):
+                raise CanvasAPIError(
+                    "Canvas returned unexpected announcement data. Please try again."
+                )
+
+            # Validate searchable fields, course ownership, and URL type.
+            if (
+                not isinstance(item.get("title"), str)
                 or not _optional(item.get("message"), str)
                 or item.get("context_code") != context_code
                 or not isinstance(item.get("html_url"), str)
             ):
                 raise CanvasAPIError(
-                    "Canvas returned unexpected announcement data. "
-                    "Please try again."
+                    "Canvas returned unexpected announcement data. Please try again."
                 )
 
             # Ensure the announcement link points to the configured

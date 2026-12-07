@@ -23,6 +23,8 @@ from accounts.canvas_client import (
     list_graded_submissions,
     list_upcoming_assignments,
 )
+from courses.sync import index_canvas_course_content_if_needed
+from courses.models import CourseContent
 from accounts.models import CanvasConnection, SavedTokenError
 from accounts.course_cache import cached_courses
 from .grades import RECENT_WINDOW, recent_grades
@@ -54,6 +56,32 @@ def recently_graded_context(token, courses, session):
     else:
         return {"show_recently_graded": True, "recently_graded": recent_grades(submissions)}
 
+@sensitive_variables("token")
+def _index_course_content(user, token, courses, connection, session):
+    """Index course content without disrupting assignment loading."""
+
+    try:
+        # Retrieve and index searchable Canvas course content.
+        index_canvas_course_content_if_needed(
+            user=user,
+            token=token,
+            courses=courses,
+            connection=connection,
+            session=session,
+        )
+    except CanvasAuthenticationError:
+        # Preserve existing expired-connection handling.
+        raise
+    except Exception:  # pylint: disable=broad-exception-caught
+        # Report indexing failures independently of assignments.
+        return {
+            "course_content_index_error": (
+                "Unable to index Canvas course content. Please try again."
+            ),
+        }
+
+    # No indexing errors occurred.
+    return {}
 
 @sensitive_variables("token")
 def load_canvas_context(user, *, sync_all_assignments=False, load_upcoming=True):
@@ -105,6 +133,16 @@ def load_canvas_context(user, *, sync_all_assignments=False, load_upcoming=True)
                         graded_context["assignment_sync_error"] = (
                             "Unable to sync Canvas assignments. Please try again."
                         )
+                    # Index searchable course content independently of assignments.
+                    graded_context.update(
+                        _index_course_content(
+                            user,
+                            token,
+                            courses,
+                            connection,
+                            session,
+                        )
+                    )
             now = timezone.now()
             for assignment in assignments:
                 assignment["priority"] = priority(
@@ -132,59 +170,86 @@ def load_canvas_context(user, *, sync_all_assignments=False, load_upcoming=True)
 
 @login_required
 def search_assignments(request):
-    """Search the signed-in student's locally indexed Canvas assignments."""
+    """Search locally indexed Canvas assignments and course content."""
 
-    # Normalize the search term so whitespace-only searches are treated
-    # the same as an empty search.
+    # Retrieve and normalize the submitted search term.
     search_term = request.GET.get("q", "").strip()
 
-    # Start with no results. An empty search must not query assignments.
-    results = Assignment.objects.none()
-    search_ran = False
+    # Initialize the combined search results.
+    search_results = []
+    search_ran = bool(search_term)
 
     if search_term:
-        search_ran = True
-
-        # Search only assignments owned by the signed-in student and
-        # currently marked as successfully synchronized from Canvas.
-        results = Assignment.objects.filter(
+        # Search synchronized assignments belonging to the student.
+        assignments = Assignment.objects.filter(
             user=request.user,
             sync_state="synced",
         ).filter(
-            # A match in either the assignment title or description
-            # should include the assignment in the results.
             Q(title__icontains=search_term)
             | Q(description__icontains=search_term)
-        ).order_by(
-            "course",
-            "title",
-        )
+        ).order_by("course", "title")
 
-    # CanvasConnection stores the student's Canvas host. We only use it
-    # to construct assignment links; the search itself remains local.
-    connection = CanvasConnection.objects.filter(
-        user=request.user,
-    ).first()
+        # Retrieve the student's Canvas connection for assignment links.
+        connection = CanvasConnection.objects.filter(
+            user=request.user,
+        ).first()
 
-    # Build Canvas assignment URLs from IDs already stored locally.
-    search_results = []
-    for assignment in results:
-        canvas_url = None
+        # Convert matching assignments into the shared result format.
+        for assignment in assignments:
+            canvas_url = None
 
-        if connection is not None:
-            canvas_url = (
-                f"{connection.canvas_url.rstrip('/')}"
-                f"/courses/{assignment.canvas_course_id}"
-                f"/assignments/{assignment.canvas_assignment_id}"
+            if connection is not None:
+                canvas_url = (
+                    f"{connection.canvas_url.rstrip('/')}"
+                    f"/courses/{assignment.canvas_course_id}"
+                    f"/assignments/{assignment.canvas_assignment_id}"
+                )
+
+            search_results.append(
+                {
+                    "assignment": assignment,
+                    "title": assignment.title,
+                    "course": assignment.course,
+                    "content_type": "Assignment",
+                    "canvas_url": canvas_url,
+                }
             )
 
-        search_results.append(
-            {
-                "assignment": assignment,
-                "canvas_url": canvas_url,
-            }
+        # Search modules by title and pages or announcements
+        # by either their title or searchable body content.
+        course_content = CourseContent.objects.filter(
+            user=request.user,
+        ).filter(
+            Q(title__icontains=search_term)
+            | (
+                Q(content_type__in=[
+                    CourseContent.ContentType.PAGE,
+                    CourseContent.ContentType.ANNOUNCEMENT,
+                ])
+                & Q(body__icontains=search_term)
+            )
+        ).order_by("course", "title")
+
+        # Convert matching course content into the shared result format.
+        for content in course_content:
+            search_results.append(
+                {
+                    "title": content.title,
+                    "course": content.course,
+                    "content_type": content.get_content_type_display(),
+                    "canvas_url": content.canvas_url,
+                }
+            )
+
+        # Preserve consistent alphabetical ordering across content types.
+        search_results.sort(
+            key=lambda result: (
+                result["course"].casefold(),
+                result["title"].casefold(),
+            )
         )
 
+    # Render the existing search page with the combined results.
     return render(
         request,
         "assignments/search_assignments.html",

@@ -124,7 +124,8 @@ def test_list_course_modules_returns_empty_list(settings):
         )
 
     # An empty course is valid and should not raise an error.
-    assert modules == []
+    assert isinstance(modules, list)
+    assert not modules
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
@@ -569,7 +570,8 @@ def test_list_course_announcements_returns_empty_list(settings):
         )
 
     # An empty response is valid.
-    assert announcements == []
+    assert isinstance(announcements, list)
+    assert not announcements
 
 @pytest.mark.unit
 @pytest.mark.parametrize(

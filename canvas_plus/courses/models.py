@@ -45,7 +45,7 @@ class CourseContent(models.Model):
     # Store the direct link to the original content in Canvas.
     canvas_url = models.URLField(max_length=500)
 
-    class Meta:
+    class Meta: # pylint: disable=too-few-public-methods
         """Prevent duplicate indexed content for the same student."""
 
         constraints = [
