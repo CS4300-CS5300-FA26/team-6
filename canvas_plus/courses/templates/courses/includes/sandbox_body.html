@@ -8,6 +8,12 @@
     {# Whether what I've tried is saved; a slider updates it with the grade #}
     {% include "courses/includes/sandbox_status.html" %}
   </section>
+  {# What Canvas changed since I saved; kept until I save again or reset #}
+  {% if canvas_notes %}
+    <div id="canvas-notes">
+      {% for note in canvas_notes %}<p role="status" class="sandbox-note">{{ note }}</p>{% endfor %}
+    </div>
+  {% endif %}
   {% if no_assignments %}<p role="status">No assignments in Canvas yet.</p>{% endif %}
   {# Redrawn on every click; a slider can't change which categories have points #}
   {% if weights_note %}<p role="status" id="weights-note" class="sandbox-note">{{ weights_note }}</p>{% endif %}

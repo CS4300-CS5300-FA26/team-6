@@ -17,6 +17,7 @@ from .sandbox import (Sandbox, SandboxCategory, SandboxRow, category_totals, san
 from .sandbox_actions import (MAX_MADE_UP, Refused, adjusted, category_limit_reached, ceilings,
                               deleted_from_canvas, made_up_count)
 from .sandbox_forms import TriedScoresForm
+from .sandbox_saved import updated
 from .templatetags.scores import score
 from .views import _current_courses, _load_from_canvas
 
@@ -61,15 +62,19 @@ def _setup(starting, current):
     return {"version": SAVED_VERSION, "starting": _kept(starting), "current": _kept(current)}
 
 
-def _save_sandbox(request, course_id, starting, current):
-    """Keep the starting sandbox so sliders only need to send the scores I try."""
-    request.session[_session_key(course_id)] = _setup(starting, current)
+def _save_sandbox(request, course_id, starting, current, notes):
+    """Keep the starting sandbox so sliders only need to send the scores I try.
+
+    notes say what Canvas changed since my save, until I save again or reset.
+    """
+    request.session[_session_key(course_id)] = {**_setup(starting, current), "notes": notes}
 
 
-def _save_current(request, course_id, sandbox):
+def _save_current(request, course_id, sandbox, notes):
     """Keep my current sandbox, so a click can redraw it with what I've tried."""
     saved = request.session[_session_key(course_id)]
     saved["current"] = _kept(sandbox)
+    saved["notes"] = notes
     request.session[_session_key(course_id)] = saved
 
 
@@ -193,26 +198,30 @@ def _recalculate(request, course_id):
             **_results(starting, current), "course": {"id": course_id},
             "save_status": _save_status(_my_save(request.user, course_id), starting, current)})
     shown = {}
+    notes = request.session[_session_key(course_id)].get("notes", [])
     try:
         current = adjusted(starting, current, action, request.POST)
         if action == "save":
             SavedSandbox.objects.update_or_create(user=request.user, course_id=course_id,
                                                   defaults={"setup": _setup(starting, current)})
+            notes = []  # what I see now is saved, so Canvas has changed nothing since
         elif action == "reset-all":
             SavedSandbox.objects.filter(user=request.user, course_id=course_id).delete()
+            notes = []
     except Refused as refused:
         # Redrawn with the reason, like a Django form shown again; htmx skips a 400's body
         shown = refused.shown
         current = refused.sandbox or current
     if current is None:
         return HttpResponseBadRequest("That change isn't possible in this sandbox.")
-    _save_current(request, course_id, current)
+    _save_current(request, course_id, current, notes)
     # A weight's arrows send each step, so the boxes I'm editing stay open for the next one
     verb, _, target = action.partition("-")
     edited = target if verb in {"rename", "weight"} else None
     return render(request, BODY_TEMPLATE, {
         **_results(starting, current), **shown, "edited": edited, "course": {"id": course_id},
-        "save_status": _save_status(_my_save(request.user, course_id), starting, current)})
+        "save_status": _save_status(_my_save(request.user, course_id), starting, current),
+        "canvas_notes": notes})
 
 
 @_login_required
@@ -252,8 +261,9 @@ def grade_sandbox(request, course_id):
                               canvas_course.get("apply_assignment_group_weights", False))
             save = _my_save(request.user, course_id)
             saved = _readable(save.setup) if save else None
-            current = saved[1] if saved else sandbox  # what I saved, or Canvas's
-            _save_sandbox(request, course_id, sandbox, current)
+            # What I saved, with anything Canvas changed since; or Canvas's sandbox
+            current, notes = updated(*saved, sandbox) if saved else (sandbox, [])
+            _save_sandbox(request, course_id, sandbox, current, notes)
             context.update(_results(sandbox, current), canvas_grade=canvas_grade,
-                           save_status=_save_status(save, sandbox, current))
+                           save_status=_save_status(save, sandbox, current), canvas_notes=notes)
     return render(request, TEMPLATE, context)
