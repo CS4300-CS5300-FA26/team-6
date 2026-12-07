@@ -138,6 +138,7 @@ def step_student_can_enter_manual_estimate(context):
             ],
         ),
         {
+            "action": "manual",
             "estimated_effort_minutes": 60,
         },
     )
@@ -194,6 +195,7 @@ def step_student_changes_estimate_through_page(context):
             ],
         ),
         {
+            "action": "manual",
             "estimated_effort_minutes": 120,
         },
     )

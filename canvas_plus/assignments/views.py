@@ -6,7 +6,7 @@ import requests
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ImproperlyConfigured, ValidationError
-from django.http import FileResponse, Http404
+from django.http import FileResponse, Http404, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -353,8 +353,12 @@ def remove_attachment(request, attachment_id):
 def edit_effort_estimate(request, course_id, assignment_id):
     """Allow a student to set or update an assignment effort estimate."""
 
+    if request.method == "POST":
+        action = request.POST.get("action")
+        if action not in ("manual", "automatic"):
+            return HttpResponseBadRequest("A supported action is required.")
+
     # First look for an existing local Assignment owned by this student.
-    # If one exists, we can edit it without requiring another Canvas request.
     local_assignment = Assignment.objects.filter(
         user=request.user,
         canvas_course_id=course_id,
@@ -407,7 +411,7 @@ def edit_effort_estimate(request, course_id, assignment_id):
     if request.method == "POST":
 
         # Handle only explicit state-changing POST actions.
-        action = request.POST.get("action", "manual")
+        action = request.POST["action"]
 
         if action == "manual":
             # If no local row exists yet, create an unsaved Assignment
