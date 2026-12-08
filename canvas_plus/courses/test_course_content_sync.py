@@ -7,7 +7,10 @@ import pytest
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 
-from accounts.canvas_client import CanvasAPIError
+from accounts.canvas_client import (
+    CanvasAPIError,
+    CanvasAuthenticationError,
+)
 from accounts.models import CanvasConnection
 from courses.models import CourseContent
 from courses.sync import (
@@ -454,13 +457,14 @@ def test_index_does_not_store_partial_course_content():
             "courses.sync.list_course_announcements",
         ) as mock_announcements,
     ):
-        # Verify the API failure is propagated to the caller.
-        with pytest.raises(CanvasAPIError):
-            index_canvas_course_content(
-                user=user,
-                token="test-token",
-                courses=courses,
-            )
+        # Verify the failed course is reported without aborting indexing.
+        failed_courses = index_canvas_course_content(
+            user=user,
+            token="test-token",
+            courses=courses,
+        )
+
+    assert failed_courses == [42]
 
     # No partial course content should have been stored.
     assert CourseContent.objects.filter(user=user).count() == 0
@@ -585,6 +589,7 @@ def test_successful_course_indexing_is_cached(settings):
     # Mock the indexing function to avoid real API requests.
     with patch(
         "courses.sync.index_canvas_course_content",
+        return_value=[],
     ) as mock_index:
 
         # The first request should perform indexing.
@@ -603,9 +608,9 @@ def test_successful_course_indexing_is_cached(settings):
             connection=connection,
         )
 
-    # Verify indexing only occurred once.
-    assert first_result is True
-    assert second_result is False
+    # Verify indexing occurred only once.
+    assert first_result == (True, [])
+    assert second_result == (False, [])
     assert mock_index.call_count == 1
 
     cache.clear()
@@ -636,13 +641,13 @@ def test_failed_course_indexing_can_be_retried(settings):
     with patch(
         "courses.sync.index_canvas_course_content",
         side_effect=[
-            CanvasAPIError("Canvas request failed"),
-            None,
+            RuntimeError("Synchronization failed"),
+            [],
         ],
     ) as mock_index:
 
-        # Confirm the first attempt raises an API error.
-        with pytest.raises(CanvasAPIError):
+        # Unexpected failures must propagate and must not be cached.
+        with pytest.raises(RuntimeError):
             index_canvas_course_content_if_needed(
                 user=user,
                 token="test-token",
@@ -658,8 +663,8 @@ def test_failed_course_indexing_can_be_retried(settings):
             connection=connection,
         )
 
-    # The failed attempt should not have been cached.
-    assert result is True
+    # Verify the unexpected failure did not prevent a retry.
+    assert result == (True, [])
     assert mock_index.call_count == 2
 
     cache.clear()
@@ -940,12 +945,14 @@ def test_failed_index_preserves_existing_content():
             "courses.sync.list_course_announcements",
         ) as mock_announcements,
     ):
-        with pytest.raises(CanvasAPIError):
-            index_canvas_course_content(
-                user=user,
-                token="test-token",
-                courses=[{"id": 42, "name": "CS 4300"}],
-            )
+        # Verify the failed course is reported to the caller.
+        failed_courses = index_canvas_course_content(
+            user=user,
+            token="test-token",
+            courses=[{"id": 42, "name": "CS 4300"}],
+        )
+
+        assert failed_courses == [42]
 
     # All previously indexed content must remain intact.
     assert CourseContent.objects.filter(user=user).count() == 3
@@ -954,8 +961,8 @@ def test_failed_index_preserves_existing_content():
     mock_announcements.assert_not_called()
 
 @pytest.mark.django_db
-def test_failed_index_skips_inactive_course_cleanup():
-    """Incomplete indexing must not trigger inactive-course cleanup."""
+def test_failed_index_preserves_active_course_content():
+    """Preserve failed active courses while removing inactive courses."""
 
     # Create the student who owns the indexed content.
     user = get_user_model().objects.create_user(
@@ -988,20 +995,30 @@ def test_failed_index_skips_inactive_course_cleanup():
             side_effect=CanvasAPIError("Module retrieval failed"),
         ),
     ):
-        with pytest.raises(CanvasAPIError):
-            index_canvas_course_content(
-                user=user,
-                token="test-token",
-                courses=[{"id": 42, "name": "Course 42"}],
-            )
+        # Attempt indexing using the successfully retrieved course list.
+        failed_courses = index_canvas_course_content(
+            user=user,
+            token="test-token",
+            courses=[{"id": 42, "name": "Course 42"}],
+        )
 
-    # Preserve both courses because indexing did not complete.
-    assert CourseContent.objects.filter(user=user).count() == 2
+    # Verify the active course failure was reported.
+    assert failed_courses == [42]
 
+    # Preserve existing content for the failed active course.
     assert CourseContent.objects.filter(
+        user=user,
+        canvas_course_id=42,
+    ).count() == 1
+
+    # Remove content belonging to the confirmed inactive course.
+    assert not CourseContent.objects.filter(
         user=user,
         canvas_course_id=43,
     ).exists()
+
+    # Only the failed active course's content should remain.
+    assert CourseContent.objects.filter(user=user).count() == 1
 
 @pytest.mark.django_db
 def test_stale_content_cleanup_respects_ownership():
@@ -1063,3 +1080,234 @@ def test_stale_content_cleanup_respects_ownership():
     ).exists()
 
     assert CourseContent.objects.count() == 2
+
+@pytest.mark.django_db
+def test_index_continues_after_course_api_failure():
+    """A failed course must not prevent subsequent course indexing."""
+
+    # Create the student who owns the indexed content.
+    user = get_user_model().objects.create_user(
+        username="partial-index-student",
+    )
+
+    # Simulate three active Canvas courses.
+    courses = [
+        {"id": 42, "name": "First Course"},
+        {"id": 43, "name": "Restricted Course"},
+        {"id": 44, "name": "Final Course"},
+    ]
+
+    # Preserve previously indexed content for the restricted course.
+    existing_content = CourseContent.objects.create(
+        user=user,
+        canvas_course_id=43,
+        canvas_content_id=103,
+        course="Restricted Course",
+        content_type="module",
+        title="Previously Indexed Module",
+        canvas_url="https://canvas.example.edu/courses/43/modules",
+    )
+
+    # Simulate successful module retrieval for all courses.
+    modules = [
+        [{"id": 101, "name": "First Module"}],
+        [],
+        [{"id": 104, "name": "Final Module"}],
+    ]
+
+    # Simulate a Pages API failure for the second course.
+    with (
+        patch(
+            "courses.sync.canvas_base_url",
+            return_value="https://canvas.example.edu",
+        ),
+        patch(
+            "courses.sync.list_course_modules",
+            side_effect=modules,
+        ) as mock_modules,
+        patch(
+            "courses.sync.list_course_pages",
+            side_effect=[
+                [],
+                CanvasAPIError("Pages access forbidden"),
+                [],
+            ],
+        ) as mock_pages,
+        patch(
+            "courses.sync.list_course_announcements",
+            return_value=[],
+        ),
+    ):
+        failed_courses = index_canvas_course_content(
+            user=user,
+            token="test-token",
+            courses=courses,
+        )
+
+    # Verify all three courses were attempted.
+    assert mock_modules.call_count == 3
+    assert mock_pages.call_count == 3
+
+    # Verify the first course was indexed successfully.
+    assert CourseContent.objects.filter(
+        user=user,
+        canvas_course_id=42,
+        title="First Module",
+    ).exists()
+
+    # Verify the failed course retained its previous content.
+    assert CourseContent.objects.filter(
+        pk=existing_content.pk,
+    ).exists()
+
+    # Verify indexing continued to the final course.
+    assert CourseContent.objects.filter(
+        user=user,
+        canvas_course_id=44,
+        title="Final Module",
+    ).exists()
+
+    # Report which courses could not be indexed.
+    assert failed_courses == [43]
+
+@pytest.mark.django_db
+def test_index_propagates_authentication_failure():
+    """Expired credentials must stop indexing and reach the caller."""
+
+    # Create the student and two active courses.
+    user = get_user_model().objects.create_user(
+        username="authentication-failure-student",
+    )
+
+    courses = [
+        {"id": 42, "name": "First Course"},
+        {"id": 43, "name": "Second Course"},
+    ]
+
+    # Simulate an expired Canvas token during retrieval.
+    with (
+        patch(
+            "courses.sync.canvas_base_url",
+            return_value="https://canvas.example.edu",
+        ),
+        patch(
+            "courses.sync.list_course_modules",
+            side_effect=CanvasAuthenticationError("Expired token"),
+        ) as mock_modules,
+        patch(
+            "courses.sync.list_course_pages",
+        ) as mock_pages,
+    ):
+        # Authentication failures must not be treated as
+        # ordinary per-course API failures.
+        with pytest.raises(CanvasAuthenticationError):
+            index_canvas_course_content(
+                user=user,
+                token="test-token",
+                courses=courses,
+            )
+
+    # No additional courses or content should be requested.
+    mock_modules.assert_called_once()
+    mock_pages.assert_not_called()
+
+@pytest.mark.django_db
+def test_index_propagates_unexpected_sync_failure():
+    """Unexpected synchronization failures must not be suppressed."""
+
+    # Create the student and active course.
+    user = get_user_model().objects.create_user(
+        username="unexpected-sync-failure-student",
+    )
+
+    courses = [{"id": 42, "name": "CS 4300"}]
+
+    # Simulate successful API retrieval but failed synchronization.
+    with (
+        patch(
+            "courses.sync.canvas_base_url",
+            return_value="https://canvas.example.edu",
+        ),
+        patch(
+            "courses.sync.list_course_modules",
+            return_value=[],
+        ),
+        patch(
+            "courses.sync.list_course_pages",
+            return_value=[],
+        ),
+        patch(
+            "courses.sync.list_course_announcements",
+            return_value=[],
+        ),
+        patch(
+            "courses.sync.sync_canvas_course_content",
+            side_effect=RuntimeError("Synchronization failed"),
+        ),
+    ):
+        # Unexpected errors must propagate to the caller.
+        with pytest.raises(
+            RuntimeError,
+            match="Synchronization failed",
+        ):
+            index_canvas_course_content(
+                user=user,
+                token="test-token",
+                courses=courses,
+            )
+
+@pytest.mark.django_db
+def test_partial_course_indexing_is_cached(settings):
+    """Partial indexing should be cached with failed course information."""
+
+    # Enable the project's functional in-memory cache.
+    settings.CACHES = settings.LOCMEM_CACHE
+    cache.clear()
+
+    # Create the student and Canvas connection.
+    user = get_user_model().objects.create_user(
+        username="partial-cache-student",
+    )
+
+    connection = CanvasConnection.objects.create(
+        user=user,
+        canvas_url="https://canvas.example.edu",
+    )
+
+    courses = [
+        {"id": 42, "name": "Accessible Course"},
+        {"id": 43, "name": "Restricted Course"},
+    ]
+
+    # Simulate a completed indexing run with one failed course.
+    with patch(
+        "courses.sync.index_canvas_course_content",
+        return_value=[43],
+    ) as mock_index:
+
+        # The first call should perform indexing.
+        first_result = index_canvas_course_content_if_needed(
+            user=user,
+            token="test-token",
+            courses=courses,
+            connection=connection,
+        )
+
+        # The second call should reuse the cached result.
+        second_result = index_canvas_course_content_if_needed(
+            user=user,
+            token="test-token",
+            courses=courses,
+            connection=connection,
+        )
+
+    # Verify the first call performed indexing.
+    assert first_result == (True, [43])
+
+    # Verify the second call skipped indexing but retained the warning.
+    assert second_result == (False, [43])
+
+    # Verify Canvas indexing was only attempted once.
+    mock_index.assert_called_once()
+
+    cache.clear()

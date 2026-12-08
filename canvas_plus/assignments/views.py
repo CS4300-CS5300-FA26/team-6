@@ -75,26 +75,38 @@ def _index_course_content(user, token, courses, connection, session):
     """Index course content without disrupting assignment loading."""
 
     try:
-        # Retrieve and index searchable Canvas course content.
-        index_canvas_course_content_if_needed(
+        # Retrieve indexing results, including cached course failures.
+        _, failed_courses = index_canvas_course_content_if_needed(
             user=user,
             token=token,
             courses=courses,
             connection=connection,
             session=session,
         )
+
     except CanvasAuthenticationError:
-        # Preserve existing expired-connection handling.
+        # Allow the caller to handle expired Canvas credentials.
         raise
+
     except Exception:  # pylint: disable=broad-exception-caught
-        # Report indexing failures independently of assignments.
+        # Preserve assignment loading if unexpected indexing errors occur.
         return {
             "course_content_index_error": (
                 "Unable to index Canvas course content. Please try again."
-            ),
+            )
         }
 
-    # No indexing errors occurred.
+    # Warn the student if any active courses could not be indexed.
+    # This applies to both fresh indexing runs and cached results.
+    if failed_courses:
+        return {
+            "course_content_index_error": (
+                "Some Canvas course content could not be indexed. "
+                "Search results may be incomplete."
+            )
+        }
+
+    # Fully successful indexing requires no warning.
     return {}
 
 @sensitive_variables("token")

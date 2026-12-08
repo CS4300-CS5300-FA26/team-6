@@ -9,6 +9,8 @@ from django.views.decorators.debug import sensitive_variables
 from django.core.cache import cache
 
 from accounts.canvas_client import (
+    CanvasAPIError,
+    CanvasAuthenticationError,
     canvas_base_url,
     list_course_modules,
     list_course_pages,
@@ -19,9 +21,6 @@ from .models import CourseContent
 
 # Cache successful content indexing for one hour.
 COURSE_CONTENT_CACHE_SECONDS = 60 * 60
-
-# Identify a successfully completed indexing operation.
-_INDEX_SUCCEEDED = "success"
 
 def _plain_text(value):
     """Convert Canvas HTML content into searchable plain text."""
@@ -178,39 +177,51 @@ def index_canvas_course_content(
     courses,
     session=None,
 ):
-    """Retrieve and locally index Canvas content across active courses."""
+    """Index active Canvas courses and return failed course IDs."""
 
     # Retrieve the configured and validated Canvas base URL.
     base_url = canvas_base_url()
 
-    # Process each of the student's active Canvas courses.
+    # Track courses that could not be successfully indexed.
+    failed_courses = []
+
+    # Process each active course independently.
     for course in courses:
         course_id = course["id"]
 
-        # Retrieve the modules belonging to the current course.
-        modules = list_course_modules(
-            token,
-            course_id,
-            session=session,
-        )
+        try:
+            # Retrieve all searchable content for the current course.
+            modules = list_course_modules(
+                token,
+                course_id,
+                session=session,
+            )
 
-        # Retrieve published pages and their searchable body content.
-        pages = list_course_pages(
-            token,
-            course_id,
-            session=session,
-        )
+            pages = list_course_pages(
+                token,
+                course_id,
+                session=session,
+            )
 
-        # Retrieve course announcements and their searchable messages.
-        announcements = list_course_announcements(
-            token,
-            course_id,
-            session=session,
-        )
+            announcements = list_course_announcements(
+                token,
+                course_id,
+                session=session,
+            )
 
-        # Store the retrieved content in the local database.
-        # All API requests for this course must succeed before
-        # its database records are created or updated.
+        except CanvasAuthenticationError:
+            # Authentication failures must reach the existing
+            # expired-connection handler.
+            raise
+
+        except CanvasAPIError:
+            # Preserve previously indexed content for this course
+            # and continue indexing the remaining courses.
+            failed_courses.append(course_id)
+            continue
+
+        # Synchronize only after all three API requests succeed.
+        # Unexpected database errors must still propagate.
         sync_canvas_course_content(
             user=user,
             course=course,
@@ -219,21 +230,25 @@ def index_canvas_course_content(
             announcements=announcements,
             base_url=base_url,
         )
-    # Identify all courses currently returned by Canvas.
+
+    # Identify courses currently returned by Canvas.
     active_course_ids = {course["id"] for course in courses}
 
-    # Restrict cleanup to the current student's indexed content.
+    # Restrict inactive-course cleanup to the current student.
     inactive_content = CourseContent.objects.filter(user=user)
 
-    # Preserve content belonging to active courses.
+    # Preserve all active courses, including those whose content
+    # retrieval failed during this indexing run.
     if active_course_ids:
         inactive_content = inactive_content.exclude(
             canvas_course_id__in=active_course_ids,
         )
 
-    # Remove indexed content from courses no longer active.
-    # This runs only after all course indexing operations succeed.
+    # Remove content belonging to courses no longer active.
     inactive_content.delete()
+
+    # Return failed course IDs for caching and user feedback.
+    return failed_courses
 
 @sensitive_variables("token")
 def index_canvas_course_content_if_needed(
@@ -243,35 +258,39 @@ def index_canvas_course_content_if_needed(
     connection,
     session=None,
 ):
-    """Index Canvas course content unless recently indexed."""
+    """Index course content and preserve failed course information."""
 
-    # Build a cache key specific to the student's Canvas connection.
-    # Including the update timestamp invalidates the previous cache
-    # entry when the connection is updated.
+    # Use a versioned cache key because the cached value format
+    # now stores failed course IDs instead of a success string.
     cache_key = (
-        f"canvas-course-content-index:{connection.pk}:"
+        f"canvas-course-content-index:v2:{connection.pk}:"
         f"{connection.updated_at.timestamp()}"
     )
 
-    # Skip redundant API requests when indexing recently succeeded.
-    if cache.get(cache_key) == _INDEX_SUCCEEDED:
-        return False
+    # Retrieve the result of a previously completed indexing run.
+    cached_failures = cache.get(cache_key)
 
-    # Retrieve and store searchable Canvas course content.
-    # If indexing raises an exception, the success state is not cached.
-    index_canvas_course_content(
+    # An empty list represents a fully successful indexing run.
+    # None represents a missing or expired cache entry.
+    if cached_failures is not None:
+        return False, cached_failures
+
+    # Index active courses and collect ordinary per-course failures.
+    # Authentication and unexpected errors still propagate.
+    failed_courses = index_canvas_course_content(
         user=user,
         token=token,
         courses=courses,
         session=session,
     )
 
-    # Cache successful indexing to limit unnecessary API requests.
+    # Cache completed indexing runs, including partial successes.
+    # Exceptions prevent execution from reaching this cache write.
     cache.set(
         cache_key,
-        _INDEX_SUCCEEDED,
+        failed_courses,
         COURSE_CONTENT_CACHE_SECONDS,
     )
 
-    # Indicate that indexing was performed.
-    return True
+    # Report that indexing occurred and identify failed courses.
+    return True, failed_courses

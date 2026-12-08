@@ -5,6 +5,7 @@ from unittest.mock import patch
 import pytest
 
 from django.contrib.auth import get_user_model
+from django.template.loader import render_to_string
 
 from accounts.canvas_client import (
     CanvasAPIError,
@@ -62,6 +63,7 @@ def test_load_canvas_context_indexes_course_content(settings):
         ) as mock_assignment_sync,
         patch(
             "assignments.views.index_canvas_course_content_if_needed",
+            return_value=(True, []),
         ) as mock_content_index,
         patch(
             "assignments.views.requests.Session",
@@ -92,6 +94,7 @@ def test_load_canvas_context_indexes_course_content(settings):
     assert context["assignments_unavailable"] is False
     assert context["canvas_connection_expired"] is False
     assert context["canvas_connection_missing"] is False
+    assert "course_content_index_error" not in context
 
 @pytest.mark.django_db
 def test_content_index_failure_preserves_assignments(settings):
@@ -318,3 +321,93 @@ def test_failed_course_retrieval_preserves_indexed_content(settings):
 
     # Verify the existing application error handling.
     assert context["assignments_unavailable"] is True
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("indexing_performed", [True, False])
+def test_partial_content_index_displays_warning(
+    settings,
+    indexing_performed,
+):
+    """Incomplete indexing should report a warning even on cache hits."""
+
+    settings.CANVAS_BASE_URL = "https://canvas.example.edu"
+
+    # Create a student with a valid Canvas connection.
+    user = get_user_model().objects.create_user(
+        username="partial-index-warning-student",
+    )
+
+    CanvasConnection.objects.create(
+        user=user,
+        canvas_url="https://canvas.example.edu",
+        is_valid=True,
+    )
+
+    # Simulate a successful Canvas connection with incomplete indexing.
+    with (
+        patch(
+            "accounts.models.CanvasConnection.get_token",
+            return_value="test-token",
+        ),
+        patch(
+            "assignments.views.cached_courses",
+            return_value=[
+                {"id": 42, "name": "Accessible Course"},
+                {"id": 43, "name": "Restricted Course"},
+            ],
+        ),
+        patch(
+            "assignments.views.list_upcoming_assignments",
+            return_value=[],
+        ),
+        patch(
+            "assignments.views.recently_graded_context",
+            return_value={},
+        ),
+        patch(
+            "assignments.views.sync_canvas_assignments_if_needed",
+        ),
+        patch(
+            "assignments.views.index_canvas_course_content_if_needed",
+            return_value=(indexing_performed, [43]),
+        ),
+    ):
+        context = load_canvas_context(
+            user,
+            sync_all_assignments=True,
+        )
+
+    # Verify assignments remain available.
+    assert context["assignments_unavailable"] is False
+    assert context["canvas_connection_expired"] is False
+
+    # Verify incomplete indexing is reported to the student.
+    assert context["course_content_index_error"] == (
+        "Some Canvas course content could not be indexed. "
+        "Search results may be incomplete."
+    )
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("has_warning", [True, False])
+def test_course_content_index_warning_rendering(has_warning):
+    """Display the indexing warning only when one is provided."""
+
+    # Define the warning presented to the student.
+    warning = (
+        "Some Canvas course content could not be indexed. "
+        "Search results may be incomplete."
+    )
+
+    # Prepare the template context with or without a warning.
+    context = {}
+    if has_warning:
+        context["course_content_index_error"] = warning
+
+    # Render the actual Upcoming Assignments template.
+    rendered = render_to_string(
+        "assignments/assignment_list.html",
+        context,
+    )
+
+    # Verify that the warning appears only when required.
+    assert (warning in rendered) == has_warning
