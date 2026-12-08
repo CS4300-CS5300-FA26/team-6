@@ -40,17 +40,18 @@ def reserve_call(user, kind):
     limit, window = BUDGETS[kind]
     try:
         with transaction.atomic():
-            cutoff = timezone.now() - window
+            # Serialize budget changes by locking the user row before cleanup and counting.
+            get_user_model().objects.select_for_update().get(pk=user.pk)
+
+            now = timezone.now()
+            cutoff = now - window
             calls = ProviderCall.objects.filter(user=user, kind=kind)
             calls.filter(created_at__lt=cutoff).delete()
-
-            # Serialize budget changes by locking the user row.
-            get_user_model().objects.select_for_update().get(pk=user.pk)
 
             if calls.filter(created_at__gte=cutoff).count() >= limit:
                 return False
 
-            ProviderCall.objects.create(user=user, kind=kind)
+            ProviderCall.objects.create(user=user, kind=kind, created_at=now)
             return True
     except DatabaseError as exc:
         raise UsageBudgetUnavailable("Usage could not be verified.") from exc

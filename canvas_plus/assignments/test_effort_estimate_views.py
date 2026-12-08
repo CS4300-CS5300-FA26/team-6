@@ -13,9 +13,9 @@ from django.utils import timezone
 
 from assignments.models import Assignment, ProviderCall
 from assignments.usage_budget import AI, BUDGETS
+from study_plan.schema import EffortEstimate
 
 AI_CALL_LIMIT = BUDGETS[AI][0]
-from study_plan.schema import EffortEstimate
 
 @pytest.mark.django_db
 def test_owner_can_update_effort_estimate(client):
@@ -677,7 +677,10 @@ def test_automatic_estimation_quota_allows_the_ai_budget_then_blocks(
     assert responses[AI_CALL_LIMIT].context["quota_status_unavailable"] is False
     assert b"Automatic estimation limit reached" in responses[AI_CALL_LIMIT].content
     assert b"could not be verified" not in responses[AI_CALL_LIMIT].content
-    assert b'name="action" value="automatic" formnovalidate disabled' in responses[AI_CALL_LIMIT].content
+    assert (
+        b'name="action" value="automatic" formnovalidate disabled'
+        in responses[AI_CALL_LIMIT].content
+    )
     assert b'name="action" value="manual"' in responses[AI_CALL_LIMIT].content
 
 
@@ -788,7 +791,9 @@ def test_quota_status_controls_and_manual_save(estimate_mock, usage_count):
         'Estimate for me</button>',
         html=True,
     )
-    assert (b"Automatic estimation limit reached" in response.content) == (usage_count == AI_CALL_LIMIT)
+    assert (
+        b"Automatic estimation limit reached" in response.content
+    ) == (usage_count == AI_CALL_LIMIT)
 
     response = csrf_client.post(
         edit_url,
@@ -806,7 +811,7 @@ def test_quota_status_controls_and_manual_save(estimate_mock, usage_count):
 
 @pytest.mark.django_db
 @patch("assignments.views.estimate_and_save_assignment_effort")
-def test_automatic_estimation_quota_expires_after_sixty_minutes(
+def test_automatic_estimation_quota_expires_after_window(
     estimate_mock, client,
 ):
     """Old database usage expires and a new automatic call is allowed."""
