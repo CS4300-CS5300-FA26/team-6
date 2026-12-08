@@ -47,11 +47,17 @@ def out_of_date_reasons(user, now):
     return reasons
 
 
-def discard_out_of_date_plans(user, now):
-    """Delete exactly the plans out_of_date_reasons reports; return how many plans were deleted."""
-    plans = out_of_date_reasons(user, now)
+def discard_out_of_date_plans(user, now, shown_plan_ids):
+    """Delete the plans the student was shown that are still out of date; return how many.
+
+    shown_plan_ids are the form's values, so they are strings and may be junk. Comparing
+    them with str(plan.pk) means junk matches nothing, with no conversion that can fail.
+    A plan that went out of date after the page loaded was never shown, so it is kept.
+    """
+    shown = set(shown_plan_ids)
+    stale = [plan.pk for plan in out_of_date_reasons(user, now) if str(plan.pk) in shown]
     # Filtering by user again means a mistake above can never reach another student's plans.
     _, deleted = StudyPlan.objects.filter(  # pylint: disable=no-member
-        user=user, pk__in=[plan.pk for plan in plans]
+        user=user, pk__in=stale
     ).delete()
     return deleted.get("study_plan.StudyPlan", 0)  # the total also counts cascaded sessions

@@ -140,12 +140,28 @@ def step_due_date_moves(context, title, day, clock):
 
 @when("I discard my out-of-date study plans")
 def step_discard(context):
-    """Use the discard form the warning shows, as a browser would; no form fails the step."""
+    """Open the page and use the discard form its warning shows, as a browser would."""
+    step_see_warning(context)
+    step_submit_shown_form(context)
+
+
+@when("I open the Study Plan page and see the out-of-date warning")
+def step_see_warning(context):
+    """Keep the warning's discard form, as an open browser tab would; no form fails the step."""
     context.response = context.client.get(reverse("availability:list"))
     form = page_soup(context).select_one(f"{INDICATOR} form")
     assert form is not None and form.get("action"), "the out-of-date warning has no discard form"
     assert form.get("method", "").lower() == "post", "the discard form does not POST"
-    context.response = context.client.post(form["action"])
+    context.shown_discard_form = form
+
+
+@when("I press Discard on the warning I saw")
+def step_submit_shown_form(context):
+    """Post the kept form's own inputs, even if things changed since it loaded."""
+    form = context.shown_discard_form
+    # The test client adds no CSRF check, so only the plan IDs matter here.
+    plan_ids = [i["value"] for i in form.select('input[name="plan"]')]
+    context.response = context.client.post(form["action"], {"plan": plan_ids})
     assert context.response.status_code == 302, context.response.status_code
     assert context.response.url == reverse("availability:list"), context.response.url
 

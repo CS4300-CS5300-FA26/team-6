@@ -3,8 +3,10 @@
 The module's interface, which these tests define:
 * out_of_date_reasons(user, now): {plan: ["reason", ...]} for the user's plans
   that are out of date; up-to-date plans are not in it.
-* discard_out_of_date_plans(user, now): deletes exactly those plans and returns
-  how many plans it deleted.
+* discard_out_of_date_plans(user, now, shown_plan_ids): deletes the plans among
+  shown_plan_ids (as the form posts them, strings) that are the user's and still
+  out of date, and returns how many plans it deleted. A plan that went out of
+  date after the page loaded was never shown, so it is kept.
 
 The rules these tests pin:
 * Only sessions that start at or after now are checked. One that has ended, or
@@ -286,39 +288,75 @@ class QueryTests(OutOfDateCase):
         self.assertEqual(len(next(iter(reasons.values()))), 20)
 
 
-class DiscardTests(OutOfDateCase):
-    """Discarding deletes exactly the out-of-date plans."""
+def shown(*plans):
+    """Plan IDs as the warning's form posts them: strings."""
+    return [str(plan.pk) for plan in plans]
 
+
+class DiscardTests(OutOfDateCase):
+    """Discarding deletes the plans I was shown that are still out of date, and no others."""
+
+    def mine(self):
+        return list(StudyPlan.objects.filter(user=self.me).order_by("pk"))
 
     def test_discarding_deletes_only_the_out_of_date_plans(self):
         self.available(THURSDAY, 11, 12)
-        self.plan((self.assignment("HW3"), at(THURSDAY, 10), at(THURSDAY, 11)))
+        stale = self.plan((self.assignment("HW3"), at(THURSDAY, 10), at(THURSDAY, 11)))
         kept = self.plan((self.assignment("Lab 4"), at(THURSDAY, 11), at(THURSDAY, 12)))
 
-        discard_out_of_date_plans(self.me, NOW)
+        discard_out_of_date_plans(self.me, NOW, shown(stale, kept))
 
-        self.assertEqual(list(StudyPlan.objects.filter(user=self.me)), [kept])
+        self.assertEqual(self.mine(), [kept])
 
     def test_discarding_returns_how_many_plans_it_deleted(self):
         # Each plan has two sessions, so a count of every deleted row would say 6.
         hw3 = self.assignment()
-        for day in (THURSDAY, FRIDAY):
+        plans = [
             self.plan((hw3, at(day, 10), at(day, 11)), (hw3, at(day, 13), at(day, 14)))
+            for day in (THURSDAY, FRIDAY)
+        ]
 
-        self.assertEqual(discard_out_of_date_plans(self.me, NOW), 2)
-        self.assertFalse(StudyPlan.objects.filter(user=self.me).exists())
+        self.assertEqual(discard_out_of_date_plans(self.me, NOW, shown(*plans)), 2)
+        self.assertEqual(self.mine(), [])
 
     def test_discarding_with_nothing_out_of_date_deletes_nothing(self):
         self.available(THURSDAY, 10, 12)
         plan = self.plan((self.assignment(), at(THURSDAY, 10), at(THURSDAY, 11)))
 
-        self.assertEqual(discard_out_of_date_plans(self.me, NOW), 0)
-        self.assertEqual(list(StudyPlan.objects.filter(user=self.me)), [plan])
+        self.assertEqual(discard_out_of_date_plans(self.me, NOW, shown(plan)), 0)
+        self.assertEqual(self.mine(), [plan])
 
     def test_discarding_never_deletes_another_students_out_of_date_plan(self):
         thesis = self.assignment("Their Thesis", user=self.them)
         theirs = self.plan((thesis, at(THURSDAY, 10), at(THURSDAY, 11)), user=self.them)
-        self.plan((self.assignment(), at(THURSDAY, 10), at(THURSDAY, 11)))
+        mine = self.plan((self.assignment(), at(THURSDAY, 10), at(THURSDAY, 11)))
 
-        self.assertEqual(discard_out_of_date_plans(self.me, NOW), 1)
+        self.assertEqual(discard_out_of_date_plans(self.me, NOW, shown(mine, theirs)), 1)
         self.assertEqual(list(StudyPlan.objects.filter(user=self.them)), [theirs])
+
+    def test_a_plan_that_went_out_of_date_after_the_page_loaded_is_kept(self):
+        # I saw HW3's plan in the warning; Lab 4's went out of date in another tab later.
+        seen = self.plan((self.assignment("HW3"), at(THURSDAY, 10), at(THURSDAY, 11)))
+        unseen = self.plan((self.assignment("Lab 4"), at(FRIDAY, 10), at(FRIDAY, 11)))
+
+        self.assertEqual(discard_out_of_date_plans(self.me, NOW, shown(seen)), 1)
+        self.assertEqual(self.mine(), [unseen])
+
+    def test_a_shown_plan_that_is_no_longer_out_of_date_is_kept(self):
+        plan = self.plan((self.assignment(), at(THURSDAY, 10), at(THURSDAY, 11)))
+        self.available(THURSDAY, 10, 11)  # fixed in another tab after the page loaded
+
+        self.assertEqual(discard_out_of_date_plans(self.me, NOW, shown(plan)), 0)
+        self.assertEqual(self.mine(), [plan])
+
+    def test_no_shown_plans_deletes_nothing(self):
+        plan = self.plan((self.assignment(), at(THURSDAY, 10), at(THURSDAY, 11)))
+
+        self.assertEqual(discard_out_of_date_plans(self.me, NOW, []), 0)
+        self.assertEqual(self.mine(), [plan])
+
+    def test_junk_plan_ids_delete_nothing_and_do_not_fail(self):
+        plan = self.plan((self.assignment(), at(THURSDAY, 10), at(THURSDAY, 11)))
+
+        self.assertEqual(discard_out_of_date_plans(self.me, NOW, ["abc", "", "1.0", " "]), 0)
+        self.assertEqual(self.mine(), [plan])

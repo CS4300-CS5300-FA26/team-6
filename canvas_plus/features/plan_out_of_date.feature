@@ -91,6 +91,20 @@ Feature: Out-of-date study plans
     Then my study plan for "HW3" is gone
     And my study plan for "Lab 4" is kept
 
+  # Deleting is permanent, so Discard only removes what the warning listed. Here
+  # Lab 4's plan goes out of date in another tab after the warning loaded.
+  Scenario: Discarding only removes the plans the warning showed me
+    Given I am available on Friday from 2:00 PM to 4:00 PM
+    And "HW3" is due on Saturday at 11:59 PM
+    And "Lab 4" is due on Saturday at 11:59 PM
+    And I have a study plan with a session for "HW3" on Thursday from 10:00 AM to 11:00 AM
+    And I have a study plan with a session for "Lab 4" on Friday from 2:00 PM to 3:00 PM
+    When I open the Study Plan page and see the out-of-date warning
+    And I deselect the Friday 2 PM block and save
+    And I press Discard on the warning I saw
+    Then my study plan for "HW3" is gone
+    And my study plan for "Lab 4" is kept
+
   # Abuse cases
 
   # A check that looks at everyone's sessions would warn me about theirs,

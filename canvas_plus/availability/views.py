@@ -160,8 +160,8 @@ def availability_save_week(request):
 @login_required
 @require_POST
 def availability_discard_out_of_date(request):
-    """Delete the study plans that no longer fit, then show the page again."""
-    discard_out_of_date_plans(request.user, timezone.now())
+    """Delete the plans the warning showed that still no longer fit, then show the page again."""
+    discard_out_of_date_plans(request.user, timezone.now(), request.POST.getlist("plan"))
     return redirect("availability:list")
 
 

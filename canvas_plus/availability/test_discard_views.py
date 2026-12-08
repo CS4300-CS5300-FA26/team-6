@@ -1,9 +1,10 @@
 """Integration tests for the out-of-date study plan warning and its discard action.
 
 The discard URL is availability:discard_out_of_date. It only accepts POST, deletes
-the student's out-of-date plans, and redirects back to the Study Plan page
-(availability:list), whose context carries out_of_date_reasons. Now is fixed at
-noon on Wednesday, November 18, 2020, as in plan_out_of_date.feature.
+the out-of-date plans the warning showed (posted as "plan" values), and redirects
+back to the Study Plan page (availability:list), whose context carries
+out_of_date_reasons. Now is fixed at noon on Wednesday, November 18, 2020, as in
+plan_out_of_date.feature.
 """
 # Test names say what each test checks, so they carry no docstrings.
 # pylint: disable=missing-function-docstring,no-member,import-error
@@ -52,11 +53,25 @@ class DiscardViewTests(TestCase):
     def plan_exists(self):
         return StudyPlan.objects.filter(pk=self.plan.pk).exists()
 
-    def test_a_post_discards_the_out_of_date_plan_and_returns_to_the_page(self):
-        response = self.client.post(reverse("availability:discard_out_of_date"))
+    def test_a_post_discards_the_shown_out_of_date_plan_and_returns_to_the_page(self):
+        response = self.client.post(
+            reverse("availability:discard_out_of_date"), {"plan": self.plan.pk}
+        )
 
         self.assertRedirects(response, reverse("availability:list"), fetch_redirect_response=False)
         self.assertFalse(self.plan_exists())
+
+    def test_a_post_without_plan_ids_deletes_nothing(self):
+        response = self.client.post(reverse("availability:discard_out_of_date"))
+
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(self.plan_exists())
+
+    def test_the_discard_form_lists_exactly_the_plans_in_the_warning(self):
+        page = BeautifulSoup(self.client.get(reverse("availability:list")).content, "html.parser")
+        inputs = page.select('.plan-out-of-date form input[name="plan"]')
+
+        self.assertEqual([i["value"] for i in inputs], [str(self.plan.pk)])
 
     def test_a_get_is_refused_and_deletes_nothing(self):
         response = self.client.get(reverse("availability:discard_out_of_date"))
@@ -67,7 +82,9 @@ class DiscardViewTests(TestCase):
     def test_a_signed_out_visitor_is_sent_to_sign_in_and_nothing_is_deleted(self):
         self.client.logout()
 
-        response = self.client.post(reverse("availability:discard_out_of_date"))
+        response = self.client.post(
+            reverse("availability:discard_out_of_date"), {"plan": self.plan.pk}
+        )
 
         self.assertEqual(response.status_code, 302)
         self.assertTrue(response.url.startswith(reverse("login")), response.url)
@@ -98,7 +115,12 @@ class DiscardViewTests(TestCase):
         token = form.find("input", attrs={"name": "csrfmiddlewaretoken"})
         self.assertIsNotNone(token, "the discard form has no CSRF token")
 
-        response = browser.post(form["action"], {"csrfmiddlewaretoken": token["value"]})
+        # Post the form's own inputs, as a browser would: the token and the plan IDs.
+        data = {i["name"]: [] for i in form.select("input[name]")}
+        for i in form.select("input[name]"):
+            data[i["name"]].append(i["value"])
+
+        response = browser.post(form["action"], data)
 
         self.assertEqual(response.status_code, 302)
         self.assertFalse(self.plan_exists())
