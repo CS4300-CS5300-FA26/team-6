@@ -157,13 +157,21 @@ class Attachment(models.Model):
         return f"{self.study_file} on {self.assignment}"
 
 
-class EffortEstimateAICall(models.Model):
-    """One recorded automatic effort-estimation AI call per user."""
+class ProviderCall(models.Model):
+    """One AI or Canvas call a user made, counted against their usage budget."""
+
+    AI = "ai"
+    CANVAS = "canvas"
 
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
-        related_name="effort_estimate_ai_calls",
+        related_name="provider_calls",
+    )
+    kind = models.CharField(
+        max_length=10,
+        choices=[(AI, "AI"), (CANVAS, "Canvas")],
+        default=AI,
     )
     created_at = models.DateTimeField(default=timezone.now, editable=False)
 
@@ -171,5 +179,8 @@ class EffortEstimateAICall(models.Model):
         """Use the call timestamp for efficient rolling-window queries."""
 
         indexes = [
-            models.Index(fields=["user", "created_at"]),
+            models.Index(
+                fields=["user", "kind", "created_at"],
+                name="assignments_call_budget_idx",
+            ),
         ]

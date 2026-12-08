@@ -11,7 +11,10 @@ from django.db import DatabaseError
 from django.urls import reverse
 from django.utils import timezone
 
-from assignments.models import Assignment, EffortEstimateAICall
+from assignments.models import Assignment, ProviderCall
+from assignments.usage_budget import AI, BUDGETS
+
+AI_CALL_LIMIT = BUDGETS[AI][0]
 from study_plan.schema import EffortEstimate
 
 @pytest.mark.django_db
@@ -548,7 +551,7 @@ def test_safe_and_unsupported_methods_on_effort_page(
 
 @pytest.mark.django_db
 @pytest.mark.parametrize("method", ["get", "head"])
-@pytest.mark.parametrize("active_count", [0, 20])
+@pytest.mark.parametrize("active_count", [0, AI_CALL_LIMIT])
 def test_safe_effort_page_preserves_expired_quota_rows(client, method, active_count):
     """Reading the effort page does not clean up expired quota usage."""
     user = get_user_model().objects.create_user(username="quota-read-owner")
@@ -560,21 +563,21 @@ def test_safe_effort_page_preserves_expired_quota_rows(client, method, active_co
         course="CS 4300",
         due_date=timezone.now(),
     )
-    expired = EffortEstimateAICall.objects.create(
+    expired = ProviderCall.objects.create(
         user=user,
-        created_at=timezone.now() - timedelta(minutes=61),
+        created_at=timezone.now() - timedelta(hours=24, minutes=1),
     )
-    EffortEstimateAICall.objects.bulk_create([
-        EffortEstimateAICall(user=user) for _ in range(active_count)
+    ProviderCall.objects.bulk_create([
+        ProviderCall(user=user) for _ in range(active_count)
     ])
     client.force_login(user)
 
     response = getattr(client, method)(reverse("edit_effort_estimate", args=[42, 101]))
 
     assert response.status_code == 200
-    assert response.context["quota_reached"] is (active_count == 20)
-    assert EffortEstimateAICall.objects.filter(pk=expired.pk).exists()
-    assert EffortEstimateAICall.objects.filter(user=user).count() == active_count + 1
+    assert response.context["quota_reached"] is (active_count == AI_CALL_LIMIT)
+    assert ProviderCall.objects.filter(pk=expired.pk).exists()
+    assert ProviderCall.objects.filter(user=user, kind=AI).count() == active_count + 1
 
 
 @pytest.mark.django_db
@@ -611,14 +614,14 @@ def test_head_matches_get_for_existing_and_missing_assignments(load_mock, client
 @pytest.mark.django_db
 @patch("assignments.views.estimate_and_save_assignment_effort")
 @patch("assignments.views.load_canvas_context")
-def test_automatic_estimation_quota_allows_twenty_and_blocks_twenty_first(
+def test_automatic_estimation_quota_allows_the_ai_budget_then_blocks(
     load_canvas_context_mock, estimate_mock, client,
 ):
-    """A student gets 20 explicit automatic POSTs, then a clear limit rejection."""
+    """A student gets the whole AI budget of automatic POSTs, then a clear limit rejection."""
     user = get_user_model().objects.create_user(username="quota-owner")
     client.force_login(user)
 
-    for index in range(21):
+    for index in range(AI_CALL_LIMIT + 1):
         Assignment.objects.create(
             user=user,
             canvas_course_id=42,
@@ -641,7 +644,7 @@ def test_automatic_estimation_quota_allows_twenty_and_blocks_twenty_first(
                 "priority": "Normal",
                 "description": "Write a short analysis.",
             }
-            for index in range(21)
+            for index in range(AI_CALL_LIMIT + 1)
         ],
         "canvas_connection_expired": False,
         "canvas_connection_missing": False,
@@ -650,36 +653,36 @@ def test_automatic_estimation_quota_allows_twenty_and_blocks_twenty_first(
     }
 
     responses = []
-    for index in range(20):
+    for index in range(AI_CALL_LIMIT):
         responses.append(client.post(
             reverse("edit_effort_estimate", args=[42, 3000 + index]),
             {"action": "automatic"},
         ))
-    with patch("assignments.views.ai_call_quota_status", side_effect=AssertionError(
+    with patch("assignments.views.budget_status", side_effect=AssertionError(
         "A rejected reservation already established the quota status"
     )) as quota_status_mock:
         responses.append(client.post(
-            reverse("edit_effort_estimate", args=[42, 3020]),
+            reverse("edit_effort_estimate", args=[42, 3000 + AI_CALL_LIMIT]),
             {"action": "automatic"},
         ))
 
-    assert estimate_mock.call_count == 20
+    assert estimate_mock.call_count == AI_CALL_LIMIT
     quota_status_mock.assert_not_called()
-    assert responses[18].status_code == 302
-    assert responses[19].status_code == 302
-    assert responses[18]["Location"] == reverse("assignment_list")
-    assert responses[19]["Location"] == reverse("assignment_list")
-    assert responses[20].status_code == 200
-    assert responses[20].context["quota_reached"] is True
-    assert responses[20].context["quota_status_unavailable"] is False
-    assert b"Automatic estimation limit reached" in responses[20].content
-    assert b"could not be verified" not in responses[20].content
-    assert b'name="action" value="automatic" formnovalidate disabled' in responses[20].content
-    assert b'name="action" value="manual"' in responses[20].content
+    assert responses[AI_CALL_LIMIT - 2].status_code == 302
+    assert responses[AI_CALL_LIMIT - 1].status_code == 302
+    assert responses[AI_CALL_LIMIT - 2]["Location"] == reverse("assignment_list")
+    assert responses[AI_CALL_LIMIT - 1]["Location"] == reverse("assignment_list")
+    assert responses[AI_CALL_LIMIT].status_code == 200
+    assert responses[AI_CALL_LIMIT].context["quota_reached"] is True
+    assert responses[AI_CALL_LIMIT].context["quota_status_unavailable"] is False
+    assert b"Automatic estimation limit reached" in responses[AI_CALL_LIMIT].content
+    assert b"could not be verified" not in responses[AI_CALL_LIMIT].content
+    assert b'name="action" value="automatic" formnovalidate disabled' in responses[AI_CALL_LIMIT].content
+    assert b'name="action" value="manual"' in responses[AI_CALL_LIMIT].content
 
 
 @pytest.mark.django_db
-@patch("assignments.views.ai_call_quota_status", return_value=(True, True))
+@patch("assignments.views.budget_status", return_value=(True, True))
 def test_quota_status_unavailable_disables_automatic_without_false_limit_claim(
     quota_status_mock, client,
 ):
@@ -704,13 +707,13 @@ def test_quota_status_unavailable_disables_automatic_without_false_limit_claim(
     assert b'name="action" value="automatic" formnovalidate disabled' in response.content
     assert b"could not be verified" in response.content.lower()
     assert b"you have used all" not in response.content.lower()
-    quota_status_mock.assert_called_once_with(user)
+    quota_status_mock.assert_called_once_with(user, AI)
 
 
 @pytest.mark.django_db
 def test_quota_limit_disables_automatic_button_but_keeps_manual_available(client):
-    """At 20 calls, automatic estimation is disabled while manual saving remains."""
-    from assignments.models import EffortEstimateAICall
+    """At the AI budget limit, automatic estimation is disabled while manual saving remains."""
+    from assignments.models import ProviderCall
 
     user = get_user_model().objects.create_user(username="quota-ui-owner")
     client.force_login(user)
@@ -724,9 +727,9 @@ def test_quota_limit_disables_automatic_button_but_keeps_manual_available(client
         estimated_effort_minutes=60,
         effort_estimate_source="manual",
     )
-    EffortEstimateAICall.objects.bulk_create([
-        EffortEstimateAICall(user=user, created_at=timezone.now())
-        for _ in range(20)
+    ProviderCall.objects.bulk_create([
+        ProviderCall(user=user, created_at=timezone.now())
+        for _ in range(AI_CALL_LIMIT)
     ])
 
     response = client.get(reverse("edit_effort_estimate", args=[42, 4000]))
@@ -736,16 +739,19 @@ def test_quota_limit_disables_automatic_button_but_keeps_manual_available(client
     assert b"Save Estimate" in response.content
     assert b'name="action" value="automatic" formnovalidate disabled' in response.content
     assert b"Automatic estimation limit reached" in response.content
+    # The student is told the daily limit and when it resets (#182).
+    assert f"limit of {AI_CALL_LIMIT} AI requests per 24 hours".encode() in response.content
+    assert b"You can try again after" in response.content
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("usage_count", [19, 20])
+@pytest.mark.parametrize("usage_count", [AI_CALL_LIMIT - 1, AI_CALL_LIMIT])
 @patch("assignments.views.estimate_and_save_assignment_effort")
 def test_quota_status_controls_and_manual_save(estimate_mock, usage_count):
     """The quota disables only automatic estimation, not manual saving."""
     from django.test import Client
     from django.test import SimpleTestCase
-    from assignments.models import EffortEstimateAICall
+    from assignments.models import ProviderCall
 
     user = get_user_model().objects.create_user(username="quota-controls-owner")
     assignment = Assignment.objects.create(
@@ -758,8 +764,8 @@ def test_quota_status_controls_and_manual_save(estimate_mock, usage_count):
         estimated_effort_minutes=60,
         effort_estimate_source="automatic",
     )
-    EffortEstimateAICall.objects.bulk_create([
-        EffortEstimateAICall(user=user, created_at=timezone.now())
+    ProviderCall.objects.bulk_create([
+        ProviderCall(user=user, created_at=timezone.now())
         for _ in range(usage_count)
     ])
     csrf_client = Client(enforce_csrf_checks=True)
@@ -775,14 +781,14 @@ def test_quota_status_controls_and_manual_save(estimate_mock, usage_count):
         '<button type="submit" name="action" value="manual">Save Estimate</button>',
         html=True,
     )
-    disabled = " disabled" if usage_count == 20 else ""
+    disabled = " disabled" if usage_count == AI_CALL_LIMIT else ""
     assertions.assertContains(
         response,
         f'<button type="submit" name="action" value="automatic" formnovalidate{disabled}>'
         'Estimate for me</button>',
         html=True,
     )
-    assert (b"Automatic estimation limit reached" in response.content) == (usage_count == 20)
+    assert (b"Automatic estimation limit reached" in response.content) == (usage_count == AI_CALL_LIMIT)
 
     response = csrf_client.post(
         edit_url,
@@ -794,7 +800,7 @@ def test_quota_status_controls_and_manual_save(estimate_mock, usage_count):
     assert response.status_code == 302
     assert assignment.estimated_effort_minutes == 120
     assert assignment.effort_estimate_source == "manual"
-    assert EffortEstimateAICall.objects.filter(user=user).count() == usage_count
+    assert ProviderCall.objects.filter(user=user, kind=AI).count() == usage_count
     estimate_mock.assert_not_called()
 
 
@@ -804,7 +810,7 @@ def test_automatic_estimation_quota_expires_after_sixty_minutes(
     estimate_mock, client,
 ):
     """Old database usage expires and a new automatic call is allowed."""
-    from assignments.models import EffortEstimateAICall
+    from assignments.models import ProviderCall
 
     user = get_user_model().objects.create_user(username="quota-expiry-owner")
     client.force_login(user)
@@ -818,10 +824,10 @@ def test_automatic_estimation_quota_expires_after_sixty_minutes(
         description="Write an analysis.",
     )
 
-    expired_at = timezone.now() - timedelta(minutes=61)
-    EffortEstimateAICall.objects.bulk_create([
-        EffortEstimateAICall(user=user, created_at=expired_at)
-        for _ in range(20)
+    expired_at = timezone.now() - timedelta(hours=24, minutes=1)
+    ProviderCall.objects.bulk_create([
+        ProviderCall(user=user, created_at=expired_at)
+        for _ in range(AI_CALL_LIMIT)
     ])
 
     with patch("assignments.views.load_canvas_context") as load_mock:
@@ -854,14 +860,14 @@ def test_automatic_estimation_quota_expires_after_sixty_minutes(
 @patch("assignments.views.estimate_and_save_assignment_effort")
 def test_automatic_estimation_quota_is_per_user(estimate_mock, client):
     """One user's calls do not consume another user's quota."""
-    from assignments.models import EffortEstimateAICall
+    from assignments.models import ProviderCall
 
     first_user = get_user_model().objects.create_user(username="quota-first-user")
     second_user = get_user_model().objects.create_user(username="quota-second-user")
 
-    EffortEstimateAICall.objects.bulk_create([
-        EffortEstimateAICall(user=first_user, created_at=timezone.now())
-        for _ in range(20)
+    ProviderCall.objects.bulk_create([
+        ProviderCall(user=first_user, created_at=timezone.now())
+        for _ in range(AI_CALL_LIMIT)
     ])
 
     first_assignment = Assignment.objects.create(
@@ -1044,13 +1050,13 @@ def test_post_without_action_cannot_change_estimate_or_call_ai(
 
 @pytest.mark.django_db
 @patch("assignments.views.estimate_and_save_assignment_effort")
-@patch("assignments.views.reserve_ai_call")
+@patch("assignments.views.reserve_call")
 @patch("assignments.views.load_canvas_context")
 def test_quota_database_failure_prevents_inference(
     load_canvas_context_mock, reserve_mock, estimate_mock, client,
 ):
     """Quota persistence failures fail closed before row creation or inference."""
-    from assignments.effort_estimation import EffortEstimationQuotaUnavailable
+    from assignments.usage_budget import UsageBudgetUnavailable
 
     user = get_user_model().objects.create_user(username="quota-failure-owner")
     client.force_login(user)
@@ -1070,7 +1076,7 @@ def test_quota_database_failure_prevents_inference(
         "assignments_unavailable": False,
         "assignments_unavailable_message": "",
     }
-    reserve_mock.side_effect = EffortEstimationQuotaUnavailable("database unavailable")
+    reserve_mock.side_effect = UsageBudgetUnavailable("database unavailable")
 
     response = client.post(
         reverse("edit_effort_estimate", args=[42, 7003]),
@@ -1114,7 +1120,7 @@ def test_quota_database_error_renders_unavailable_without_limit_claim(
     client.force_login(user)
     url = reverse("edit_effort_estimate", args=[42, 7005])
 
-    with patch.object(EffortEstimateAICall.objects, "filter", side_effect=DatabaseError):
+    with patch.object(ProviderCall.objects, "filter", side_effect=DatabaseError):
         if method == "post":
             response = client.post(url, {"action": "automatic"})
         else:
@@ -1324,7 +1330,7 @@ def test_handled_ai_inference_error_leaves_manual_fallback(
     assert assignment.estimated_effort_minutes is None
     assert assignment.effort_estimate_source is None
     infer_mock.assert_called_once()
-    assert EffortEstimateAICall.objects.filter(user=user).count() == 1
+    assert ProviderCall.objects.filter(user=user, kind=AI).count() == 1
     assert any("Automatic estimation is unavailable" in str(message) for message in get_messages(response.wsgi_request))
     assert b"Save Estimate" in response.content
 
@@ -1406,7 +1412,7 @@ def test_automatic_post_insufficient_information_does_not_spend_quota(
 
     assert response.status_code == 200
     infer_mock.assert_not_called()
-    assert EffortEstimateAICall.objects.filter(user=user).count() == 0
+    assert ProviderCall.objects.filter(user=user, kind=AI).count() == 0
     assert b"Save Estimate" in response.content
     if has_local_assignment:
         assignment.refresh_from_db()
@@ -1462,7 +1468,7 @@ def test_successful_automatic_post_redirect_and_refresh_do_not_repeat_inference(
     assert assignment.estimated_effort_minutes == 90
     assert assignment.effort_estimate_source == "automatic"
     infer_mock.assert_called_once()
-    assert EffortEstimateAICall.objects.filter(user=user).count() == 1
+    assert ProviderCall.objects.filter(user=user, kind=AI).count() == 1
     assert response.status_code == 302
 
     followed_response = client.get(response.url)

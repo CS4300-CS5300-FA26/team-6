@@ -29,6 +29,7 @@ from accounts.canvas_client import (
 )
 from accounts.course_cache import cached_courses
 from accounts.models import CanvasConnection, SavedTokenError
+from assignments.usage_budget import CANVAS, reserve_or_explain
 from .assignment_summary import SUMMARY_LIMIT, split_assignments
 from .current import is_current
 from .files import embed_file_viewers
@@ -45,6 +46,8 @@ def _load_from_canvas(user, load):
         return None, {"canvas_connection_missing": True}
     if not connection.is_valid:
         return None, {"canvas_connection_expired": True}
+    if reserve_or_explain(user, CANVAS):
+        return None, {"canvas_unavailable": True}
     try:
         if canvas_origin(connection.canvas_url) != canvas_origin(canvas_base_url()):
             raise SavedTokenError("The configured Canvas host changed.")
