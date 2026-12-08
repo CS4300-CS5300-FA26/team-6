@@ -26,7 +26,6 @@ from accounts.canvas_client import (
 )
 from accounts.models import CanvasConnection, SavedTokenError
 from accounts.course_cache import cached_courses
-from ai_inference.exceptions import AIInferenceError
 from .grades import RECENT_WINDOW, recent_grades
 from .models import Attachment, Assignment
 from .priority import priority
