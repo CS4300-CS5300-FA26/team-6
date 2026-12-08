@@ -248,7 +248,19 @@ python manage.py runserver
 ```
 
 Open <http://127.0.0.1:8000/assignments/> to see the Assignments page, which confirms the project is running. 
-The Django administration site is at <http://127.0.0.1:8000/admin/>. Create an administrator account with `python manage.py createsuperuser` to sign in.
+The Django administration site defaults to
+<http://127.0.0.1:8000/admin/> unless a different route is configured
+through `ADMIN_URL_PATH`.
+
+Administrative access requires an authorized client IP address
+configured through `ADMIN_ALLOWED_IPS` and an active Django
+staff or superuser account.
+
+Create an administrator account with
+`python manage.py createsuperuser`.
+
+See [Administrative Access Security](docs/admin-access.md)
+for configuration and access management instructions.
 
 ## Production deployment
 
@@ -533,3 +545,27 @@ Joshua Douglas used Claude Code (Claude Opus 5.5) as the orchestrator and Gemini
 #### Upload cleanup and per-user quotas (issue 173)
 
 Joshua Douglas used Claude Code to plan the fix from the pentest report's recommendation for finding F3 and to review the result. Gemini 4 Neon (via Antigravity) drafted the code, the pytest and Behave tests, and the documentation updates. Claude Code tightened the cleanup command's test checks and flip-checked the tests by breaking the stored-file delete, the storage limit, and the cleanup age check on purpose; each break was caught. Claude Code ran pytest, Behave, and pylint with the CI settings before the PR was opened. After review on the PR, Claude Code wrote a failing test for simultaneous uploads getting past the quota and fixed it by re-checking the quota under a lock on the student's row.
+
+### Administrative Access Security
+
+Django administrative endpoints are restricted to authorized
+IP addresses and networks. The administrative URL is
+configurable through environment variables.
+
+These restrictions supplement existing Django authentication,
+staff permissions, and Django Axes login rate limiting.
+
+Administrative access is managed through the following
+environment variables:
+
+- `ADMIN_URL_PATH`
+- `ADMIN_ALLOWED_IPS`
+- `HEROKU_TRUSTED_INGRESS`
+
+An empty administrative IP allowlist denies administrative
+access by default.
+
+See [Administrative Access Security](docs/admin-access.md)
+for configuration instructions, initial administrator
+authorization, administrator IP management, lockout recovery,
+and deployment verification.
