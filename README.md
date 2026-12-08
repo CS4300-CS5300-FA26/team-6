@@ -266,6 +266,11 @@ for configuration and access management instructions.
 
 Live application: https://canvas-plus.dev
 
+With `DJANGO_DEBUG=False`, Django redirects HTTP requests to HTTPS (trusting Heroku's
+`X-Forwarded-Proto: https` header), marks session and CSRF cookies `Secure`, and sends a
+`Strict-Transport-Security` header (`max-age=3600; includeSubDomains`, with `preload`
+off). Set `DJANGO_SECURE_HSTS_SECONDS` to adjust the HSTS max-age in production.
+
 ## Connecting a Canvas account
 
 Sign in to Canvas+ and open **Settings** from the sidebar. Paste a personal
