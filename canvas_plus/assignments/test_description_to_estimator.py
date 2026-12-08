@@ -4,6 +4,7 @@ Assignment.description is an HTML fragment:
 https://developerdocs.instructure.com/services/canvas/resources/assignments
 """
 import json
+from io import BytesIO
 from unittest.mock import patch
 
 import pytest
@@ -47,7 +48,7 @@ def test_automatic_post_passes_canvas_html_description_to_inference(client, sett
         response.status_code = 200
         response.headers["Content-Type"] = "application/json"
         response.encoding = "utf-8"
-        response._content = json.dumps(payload).encode()  # pylint: disable=protected-access
+        response.raw = BytesIO(json.dumps(payload).encode())
         return response
 
     with patch("requests.Session.get", side_effect=get), patch(

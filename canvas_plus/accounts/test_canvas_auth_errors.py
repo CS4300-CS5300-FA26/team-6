@@ -6,6 +6,7 @@ so that losing access to one course does not require reconnecting Canvas.
 
 import json
 from datetime import datetime, timezone
+from io import BytesIO
 from unittest.mock import patch
 
 import pytest
@@ -43,7 +44,7 @@ def http_response(status, body, headers=None):
     response = requests.Response()
     response.status_code = status
     response.headers.update(headers or {})
-    response._content = body.encode()  # pylint: disable=protected-access
+    response.raw = BytesIO(body.encode())
     response.encoding = "utf-8"
     return response
 

@@ -8,6 +8,7 @@ https://developerdocs.instructure.com/services/canvas/resources/submissions
 # pylint: disable=redefined-outer-name
 import json
 from datetime import datetime, timedelta, timezone
+from io import BytesIO
 from unittest.mock import patch
 
 import pytest
@@ -31,7 +32,7 @@ def canvas_response(payload):
     response = requests.Response()
     response.status_code = 200
     response.headers["Content-Type"] = "application/json"
-    response._content = json.dumps(payload).encode()  # pylint: disable=protected-access
+    response.raw = BytesIO(json.dumps(payload).encode())
     return response
 
 
