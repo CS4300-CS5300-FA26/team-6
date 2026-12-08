@@ -314,6 +314,14 @@ downloaded events may remain visible until the app updates its copy. See the
 [calendar feed guide](docs/calendar-feed.md) for setup, credential handling, and
 retention details.
 
+## Account and Canvas privacy controls
+
+From **Settings**, signed-in students can change their password (other devices are
+signed out), disconnect Canvas (the saved encrypted token is deleted), and delete
+their account along with their uploaded files. Disconnect and deletion each ask for
+confirmation first. See the [privacy controls guide](docs/privacy-controls.md) for
+the session policy and what is kept after deletion.
+
 The [assignment model guide](docs/assignment-models.md) describes the user-owned
 assignment, reusable file, and attachment schema for #42, including migration
 preconditions and the contract for #49 estimates.
