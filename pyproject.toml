@@ -64,6 +64,11 @@ ignore = [
 source-roots = ["canvas_plus"]
 # nh3 is compiled (Rust); pylint must load it to see its functions.
 extension-pkg-allow-list = ["nh3"]
+# Fail the lint step if a pylint disable no longer hides anything (#187).
+fail-on = ["useless-suppression"]
+
+[tool.pylint."messages control"]
+enable = ["useless-suppression"]
 
 [tool.pylint.typecheck]
 # Django adds these to every model class at runtime through its metaclass.
