@@ -1,5 +1,6 @@
 """Tests for non-disclosing registration feedback and registration throttling."""
 import html
+import re
 from unittest.mock import patch
 
 import pytest
@@ -176,3 +177,220 @@ class RegistrationThrottleTests(TestCase):
 
         post_response = self._register("after_gets", ip_address="198.51.100.30")
         self.assertRedirects(post_response, reverse("login"))
+
+
+def _solve_challenge(response):
+    """Extract and solve the arithmetic challenge from a rendered registration form."""
+    label = response.context["form"].fields["challenge_answer"].label
+    match = re.search(r"(\d+)\s*\+\s*(\d+)", label)
+    if not match:
+        raise AssertionError(f"Expected arithmetic challenge prompt, got: {label!r}")
+    return str(int(match.group(1)) + int(match.group(2)))
+
+
+@pytest.mark.integration
+@override_settings(
+    CACHES=settings.LOCMEM_CACHE,
+    REGISTRATION_CHALLENGE_AFTER=2,
+    REGISTRATION_ATTEMPT_LIMIT=10,
+    REGISTRATION_ATTEMPT_WINDOW_SECONDS=60,
+)
+class RegistrationChallengeTests(TestCase):
+    """Repeated registration POSTs require a server-side challenge before the hard limit."""
+
+    def setUp(self):
+        cache.clear()
+        self.existing_user = User.objects.create_user(
+            username="Alice", password=VALID_PASSWORD
+        )
+
+    def tearDown(self):
+        cache.clear()
+
+    def _register(
+        self,
+        username,
+        ip_address="198.51.100.50",
+        password=OTHER_PASSWORD,
+        challenge_answer=None,
+        follow=False,
+    ):
+        payload = {
+            "username": username,
+            "password1": password,
+            "password2": password,
+        }
+        if challenge_answer is not None:
+            payload["challenge_answer"] = challenge_answer
+        return self.client.post(
+            reverse("register"),
+            payload,
+            follow=follow,
+            REMOTE_ADDR=ip_address,
+        )
+
+    def _reach_threshold(self, ip_address="198.51.100.50", prefix="warmup"):
+        for index in range(2):
+            response = self._register(f"{prefix}_{index}", ip_address=ip_address)
+            self.assertRedirects(response, reverse("login"))
+
+    def test_below_threshold_shows_no_challenge_field(self):
+        """Registration form omits the challenge until the IP reaches the threshold."""
+        initial = self.client.get(reverse("register"), REMOTE_ADDR="198.51.100.51")
+        self.assertNotIn("challenge_answer", initial.context["form"].fields)
+
+        self._register("first_attempt", ip_address="198.51.100.51")
+        after_one = self.client.get(reverse("register"), REMOTE_ADDR="198.51.100.51")
+        self.assertNotIn("challenge_answer", after_one.context["form"].fields)
+
+    def test_at_threshold_form_shows_challenge_without_hiding_answer_in_html(self):
+        """At the threshold, GET shows a challenge and stores the answer server-side only."""
+        self._reach_threshold(ip_address="198.51.100.52")
+
+        page = self.client.get(reverse("register"), REMOTE_ADDR="198.51.100.52")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("challenge_answer", page.context["form"].fields)
+        _solve_challenge(page)
+        body = page.content.decode()
+        self.assertNotIn('name="challenge_expected"', body)
+        self.assertEqual(body.count('type="hidden"'), 1)  # only csrfmiddlewaretoken
+
+    def test_correct_challenge_answer_allows_registration(self):
+        """Solving the issued challenge lets an attempt at the threshold succeed."""
+        self._reach_threshold(ip_address="198.51.100.53")
+
+        page = self.client.get(reverse("register"), REMOTE_ADDR="198.51.100.53")
+        answer = _solve_challenge(page)
+        response = self._register(
+            "solved_student",
+            ip_address="198.51.100.53",
+            challenge_answer=answer,
+        )
+
+        self.assertRedirects(response, reverse("login"))
+        self.assertTrue(User.objects.filter(username="solved_student").exists())
+
+    def test_wrong_missing_or_unissued_challenge_blocks_registration_and_reissues(self):
+        """Wrong, missing, or unissued challenge fails on challenge only and issues a new one."""
+        ip_address = "198.51.100.54"
+        self._reach_threshold(ip_address=ip_address)
+
+        # POST without ever loading the form (no answer in session)
+        unissued = self._register(
+            "no_session_user", ip_address=ip_address, challenge_answer="0"
+        )
+        self.assertEqual(unissued.status_code, 200)
+        self.assertEqual(list(unissued.context["form"].errors.keys()), ["challenge_answer"])
+        self.assertFalse(User.objects.filter(username="no_session_user").exists())
+        # Re-rendered form provides a fresh challenge
+        fresh_answer = _solve_challenge(unissued)
+
+        # Wrong answer fails and creates no user
+        wrong_answer = str(int(fresh_answer) + 1)
+        wrong = self._register(
+            "wrong_answer_user", ip_address=ip_address, challenge_answer=wrong_answer
+        )
+        self.assertEqual(wrong.status_code, 200)
+        self.assertEqual(list(wrong.context["form"].errors.keys()), ["challenge_answer"])
+        self.assertFalse(User.objects.filter(username="wrong_answer_user").exists())
+
+        # Missing answer fails and creates no user
+        missing = self._register("missing_answer_user", ip_address=ip_address)
+        self.assertEqual(missing.status_code, 200)
+        self.assertEqual(list(missing.context["form"].errors.keys()), ["challenge_answer"])
+        self.assertFalse(User.objects.filter(username="missing_answer_user").exists())
+
+        # Solving the newly issued challenge from the last re-render succeeds
+        recovered = self._register(
+            "recovered_user",
+            ip_address=ip_address,
+            challenge_answer=_solve_challenge(missing),
+        )
+        self.assertRedirects(recovered, reverse("login"))
+        self.assertTrue(User.objects.filter(username="recovered_user").exists())
+
+    def test_challenge_answer_cannot_be_reused(self):
+        """A solved challenge answer is cleared immediately and cannot be replayed."""
+        ip_address = "198.51.100.55"
+        self._reach_threshold(ip_address=ip_address)
+
+        page = self.client.get(reverse("register"), REMOTE_ADDR=ip_address)
+        answer = _solve_challenge(page)
+
+        first = self._register(
+            "first_with_answer", ip_address=ip_address, challenge_answer=answer
+        )
+        self.assertRedirects(first, reverse("login"))
+
+        replay = self._register(
+            "replay_with_answer", ip_address=ip_address, challenge_answer=answer
+        )
+        self.assertEqual(replay.status_code, 200)
+        self.assertEqual(list(replay.context["form"].errors.keys()), ["challenge_answer"])
+        self.assertFalse(User.objects.filter(username="replay_with_answer").exists())
+
+    def test_taken_and_available_usernames_behave_identically_under_challenge(self):
+        """Both challenge failures and solved challenges hide whether a username exists."""
+        ip_address = "198.51.100.56"
+        self._reach_threshold(ip_address=ip_address)
+
+        # Challenge failure: taken vs available give identical error keys and messages
+        failure_errors = []
+        for username in ("Alice", "alice", "brand_new_fail"):
+            response = self._register(
+                username, ip_address=ip_address, challenge_answer="999"
+            )
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(
+                list(response.context["form"].errors.keys()), ["challenge_answer"]
+            )
+            self.assertNotIn("already exists", response.content.decode().lower())
+            failure_errors.append(list(response.context["form"].errors["challenge_answer"]))
+
+        self.assertEqual(failure_errors[0], failure_errors[1])
+        self.assertEqual(failure_errors[0], failure_errors[2])
+        self.assertFalse(User.objects.filter(username="brand_new_fail").exists())
+
+        # Solved challenge: taken vs available give identical redirect and message
+        success_messages = []
+        for username in ("Alice", "alice", "brand_new_pass"):
+            page = self.client.get(reverse("register"), REMOTE_ADDR=ip_address)
+            response = self._register(
+                username,
+                ip_address=ip_address,
+                challenge_answer=_solve_challenge(page),
+                follow=True,
+            )
+            self.assertEqual(response.redirect_chain, [(reverse("login"), 302)])
+            self.assertNotIn("already exists", response.content.decode().lower())
+            success_messages.append([str(m) for m in response.context["messages"]])
+
+        self.assertEqual(success_messages[0], success_messages[1])
+        self.assertEqual(success_messages[0], success_messages[2])
+        self.assertTrue(User.objects.filter(username="brand_new_pass").exists())
+        self.existing_user.refresh_from_db()
+        self.assertTrue(self.existing_user.check_password(VALID_PASSWORD))
+
+    @override_settings(
+        REGISTRATION_CHALLENGE_AFTER=1,
+        REGISTRATION_ATTEMPT_LIMIT=2,
+    )
+    def test_hard_throttle_limit_still_applies_above_challenge_threshold(self):
+        """Passing the hard limit still returns HTTP 429 even with a solved challenge."""
+        ip_address = "198.51.100.57"
+        first = self._register("limit_one", ip_address=ip_address)
+        self.assertRedirects(first, reverse("login"))
+
+        page = self.client.get(reverse("register"), REMOTE_ADDR=ip_address)
+        second = self._register(
+            "limit_two", ip_address=ip_address, challenge_answer=_solve_challenge(page)
+        )
+        self.assertRedirects(second, reverse("login"))
+
+        page = self.client.get(reverse("register"), REMOTE_ADDR=ip_address)
+        blocked = self._register(
+            "limit_three", ip_address=ip_address, challenge_answer=_solve_challenge(page)
+        )
+        self.assertEqual(blocked.status_code, 429)
+        self.assertIn(EXPECTED_THROTTLE_MESSAGE, blocked.content.decode())
+        self.assertFalse(User.objects.filter(username="limit_three").exists())
