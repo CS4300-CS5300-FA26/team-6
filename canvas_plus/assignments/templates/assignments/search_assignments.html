@@ -1,18 +1,18 @@
 {% extends "base.html" %}
 
 {% block content %}
-  <h1>Search Assignments</h1>
+  <h1>Search Course Content</h1>
 
-  {# Use GET so the search term appears in the URL and can be repeated/bookmarked. #}
+  {# Use GET so search terms can be repeated or bookmarked. #}
   <form method="get" action="{% url 'search_assignments' %}">
-    <label for="assignment-search">Search assignments</label>
+    <label for="assignment-search">Search course content</label>
 
     <input
       id="assignment-search"
       type="search"
       name="q"
       value="{{ search_term }}"
-      placeholder="Search assignments"
+      placeholder="Search course content"
     >
 
     <button type="submit">Search</button>
@@ -24,31 +24,34 @@
   {% elif not search_term %}
     <p>Enter a search term</p>
 
+  {# Display a message when no matching content is found. #}
   {% elif search_ran and not search_results %}
     <p>No results for '{{ search_term }}'</p>
 
   {% else %}
-    <section aria-label="Assignment search results">
+
+    {# Display all matching Canvas content using shared result fields. #}
+    <section aria-label="Course content search results">
       {% for result in search_results %}
         <article>
-          <h2>{{ result.assignment.title }}</h2>
 
-          <p>
-            Course: {{ result.assignment.course }}
-          </p>
+          {# Display the content title, course, and content type. #}
+          <h2>{{ result.title }}</h2>
+          <p>Course: {{ result.course }}</p>
+          <p>Type: {{ result.content_type }}</p>
 
+          {# Open the original Canvas content in a new browser tab. #}
           {% if result.canvas_url %}
-            {# Canvas must open in a new tab per the acceptance criteria. #}
             <a
               href="{{ result.canvas_url }}"
               target="_blank"
               rel="noopener noreferrer"
-            >
-              Open in Canvas
-            </a>
+            >Open in Canvas</a>
           {% endif %}
+
         </article>
       {% endfor %}
     </section>
+
   {% endif %}
 {% endblock %}

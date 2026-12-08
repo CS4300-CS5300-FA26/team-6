@@ -10,6 +10,10 @@ from django.utils import timezone
 from assignments.models import Assignment
 from assignments.views import load_canvas_context
 from study_plan.selectors import study_plan_context  # pylint: disable=import-error
+from study_plan.out_of_date import (  # pylint: disable=import-error
+    discard_out_of_date_plans,
+    out_of_date_reasons,
+)
 from .forms import AvailabilityForm, PlanningAssignmentFilterForm
 from .models import Availability
 from .week_grid import GRID_LABELS, save_week, week_grid
@@ -138,6 +142,7 @@ def availability_list(request):
             ),
             "week_grid": week_grid(request.user, timezone.localdate()),
             "grid_labels": GRID_LABELS,
+            "out_of_date_reasons": out_of_date_reasons(request.user, timezone.now()),
             #study plan section; ?date= picks one day
             **study_plan_context(request.user, request.GET.get("date")),
         },
@@ -149,6 +154,14 @@ def availability_list(request):
 def availability_save_week(request):
     """Save the grid's ticked blocks for this week, then show the page again."""
     save_week(request.user, timezone.localdate(), request.POST.getlist("block"))
+    return redirect("availability:list")
+
+
+@login_required
+@require_POST
+def availability_discard_out_of_date(request):
+    """Delete the plans the warning showed that still no longer fit, then show the page again."""
+    discard_out_of_date_plans(request.user, timezone.now(), request.POST.getlist("plan"))
     return redirect("availability:list")
 
 

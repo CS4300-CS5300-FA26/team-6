@@ -33,10 +33,26 @@
     <!-- Render the effort estimate field and its validation errors. -->
     {{ form.as_p }}
 
-    <!-- Submit the student's manual estimate. -->
-    <button type="submit">
+    <!-- Submit the student's manual estimate with an explicit action value. -->
+    <button type="submit" name="action" value="manual">
         Save Estimate
     </button>
+
+    <!-- Explicit automatic estimation action; disabled when quota is reached. -->
+    {% if quota_reached %}
+        {% if quota_status_unavailable %}
+            <p>Automatic estimation is temporarily unavailable because usage could not be verified.</p>
+        {% else %}
+            <p>Automatic estimation limit reached. You have used all {{ ai_call_limit }} calls in the last 60 minutes.</p>
+        {% endif %}
+        <button type="submit" name="action" value="automatic" formnovalidate disabled>
+            Estimate for me
+        </button>
+    {% else %}
+        <button type="submit" name="action" value="automatic" formnovalidate>
+            Estimate for me
+        </button>
+    {% endif %}
 
 </form>
 
