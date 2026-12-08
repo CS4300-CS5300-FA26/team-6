@@ -5,7 +5,6 @@ https://developerdocs.instructure.com/services/canvas/resources/courses
 https://developerdocs.instructure.com/services/canvas/resources/assignments
 https://developerdocs.instructure.com/services/canvas/resources/submissions
 """
-# pylint: disable=redefined-outer-name
 import json
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
@@ -49,8 +48,8 @@ def submission(name, graded_at="2026-11-11T10:00:00Z", score=13.5):
     }
 
 
-@pytest.fixture
-def connected_student(client, settings):
+@pytest.fixture(name="connected_student")
+def fixture_connected_student(client, settings):
     """A student using a real encrypted connection at a fixed time."""
     settings.CANVAS_BASE_URL = BASE_URL
     settings.CANVAS_TOKEN_ENCRYPTION_KEY = Fernet.generate_key().decode()
@@ -63,8 +62,8 @@ def connected_student(client, settings):
         yield connection
 
 
-@pytest.fixture
-def canvas_http():
+@pytest.fixture(name="canvas_http")
+def fixture_canvas_http():
     """Route only HTTP; preserve real clients, normalization, views and templates."""
     data = {"detail": {"id": 42}, "assignments": [], "submissions": [], "calls": []}
 
