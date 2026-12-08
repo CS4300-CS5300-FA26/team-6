@@ -19,6 +19,10 @@ from .forms import CanvasConnectionForm, RegistrationForm
 from .canvas_client import CanvasAPIError, CanvasAuthenticationError, canvas_base_url, list_courses
 from .models import CanvasConnection
 from .login_forms import StudentAuthenticationForm
+from .registration_throttle import (
+    REGISTRATION_THROTTLE_MESSAGE,
+    is_registration_throttled,
+)
 
 REGISTRATION_FEEDBACK_MESSAGE = (
     "If that username was available, your account is ready — sign in below. "
@@ -28,6 +32,16 @@ REGISTRATION_FEEDBACK_MESSAGE = (
 
 def register_view(request):
     """Show the registration form, or handle a valid POST without disclosing taken usernames."""
+    if request.method == "POST" and is_registration_throttled(request):
+        return render(
+            request,
+            "accounts/register.html",
+            {
+                "form": RegistrationForm(),
+                "throttle_error": REGISTRATION_THROTTLE_MESSAGE,
+            },
+            status=429,
+        )
     form = RegistrationForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
         if form.username_taken:
