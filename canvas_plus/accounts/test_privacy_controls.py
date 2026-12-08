@@ -1,0 +1,245 @@
+"""Issue #185: change password, disconnect Canvas, and delete the account (pentest I9)."""
+# Django supplies managers dynamically; pytest resolves application imports.
+# pylint: disable=no-member,import-error
+
+from pathlib import Path
+
+import pytest
+from axes.models import AccessLog
+from cryptography.fernet import Fernet
+from django.contrib.auth import get_user_model
+from django.core.files.storage import default_storage
+from django.test import Client, override_settings
+from django.urls import reverse
+
+from accounts.models import CanvasConnection
+from assignments.models import Assignment, Attachment, StudyFile
+from assignments.test_models import MediaRootTestCase, upload
+from calendar_feed.models import CalendarSubscription
+from calendar_feed.services import issue_subscription
+
+PASSWORD = "Old-Pass-for-185!"
+NEW_PASSWORD = "Brand-New-Pass-185?"
+
+
+@pytest.mark.integration
+@override_settings(
+    CANVAS_BASE_URL="https://canvas.example.edu",
+    CANVAS_TOKEN_ENCRYPTION_KEY=Fernet.generate_key().decode(),
+)
+class PrivacyControlTests(MediaRootTestCase):
+    """Students can revoke credentials and remove their stored data."""
+
+    def setUp(self):
+        """Sign one student in with a CSRF-enforcing browser."""
+        super().setUp()
+        self.user = get_user_model().objects.create_user("privacy-student", password=PASSWORD)
+        self.client = Client(enforce_csrf_checks=True)
+        self.client.force_login(self.user)
+
+    def csrf_post(self, client, url, data=None):
+        """POST like a browser: fetch the page for a CSRF token first."""
+        client.get(url)
+        payload = {"csrfmiddlewaretoken": client.cookies["csrftoken"].value, **(data or {})}
+        return client.post(url, payload)
+
+    def connect_canvas(self, user=None):
+        """Save an encrypted Canvas token for a student."""
+        connection = CanvasConnection(
+            user=user or self.user, canvas_url="https://canvas.example.edu",
+        )
+        connection.set_token("fake-token-WXYZ")
+        connection.save()
+        return connection
+
+    # Password change
+
+    def test_password_change_keeps_this_session_and_signs_out_others(self):
+        """A changed password keeps the current browser signed in and ends other sessions."""
+        other_browser = Client()
+        other_browser.force_login(self.user)
+
+        response = self.csrf_post(self.client, reverse("password_change"), {
+            "old_password": PASSWORD,
+            "new_password1": NEW_PASSWORD,
+            "new_password2": NEW_PASSWORD,
+        })
+
+        self.assertRedirects(response, reverse("settings"))
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password(NEW_PASSWORD))
+        self.assertEqual(self.client.get(reverse("settings")).status_code, 200)
+        self.assertEqual(other_browser.get(reverse("settings")).status_code, 302)
+        self.assertNotIn("_auth_user_id", other_browser.session)
+
+    def test_password_change_rejects_wrong_current_password(self):
+        """A wrong current password leaves the password unchanged."""
+        response = self.csrf_post(self.client, reverse("password_change"), {
+            "old_password": "not-my-password",
+            "new_password1": NEW_PASSWORD,
+            "new_password2": NEW_PASSWORD,
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password(PASSWORD))
+
+    def test_password_change_guesses_count_toward_login_rate_limit(self):
+        """Wrong current passwords lock the account like failed sign-ins do."""
+        for _ in range(5):
+            self.csrf_post(self.client, reverse("password_change"), {
+                "old_password": "guess",
+                "new_password1": NEW_PASSWORD,
+                "new_password2": NEW_PASSWORD,
+            })
+
+        response = self.csrf_post(self.client, reverse("password_change"), {
+            "old_password": PASSWORD,
+            "new_password1": NEW_PASSWORD,
+            "new_password2": NEW_PASSWORD,
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password(PASSWORD))
+
+    def test_password_change_requires_csrf_token(self):
+        """A cross-site POST without the CSRF token is refused."""
+        response = self.client.post(reverse("password_change"), {
+            "old_password": PASSWORD,
+            "new_password1": NEW_PASSWORD,
+            "new_password2": NEW_PASSWORD,
+        })
+
+        self.assertEqual(response.status_code, 403)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password(PASSWORD))
+
+    def test_password_change_requires_sign_in(self):
+        """Anonymous visitors are sent to sign in."""
+        response = Client().get(reverse("password_change"))
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("login"), response["Location"])
+
+    # Canvas disconnect
+
+    def test_disconnect_page_asks_for_confirmation_without_deleting(self):
+        """Opening the disconnect page only asks; the connection is kept."""
+        self.connect_canvas()
+
+        response = self.client.get(reverse("disconnect_canvas"))
+
+        self.assertContains(response, "Disconnect Canvas?")
+        self.assertContains(response, 'method="post"')
+        self.assertTrue(CanvasConnection.objects.filter(user=self.user).exists())
+
+    def test_confirmed_disconnect_deletes_only_this_students_connection(self):
+        """Confirming deletes the saved connection and its encrypted token."""
+        self.connect_canvas()
+        other = get_user_model().objects.create_user("other-student", password=PASSWORD)
+        self.connect_canvas(other)
+
+        response = self.csrf_post(self.client, reverse("disconnect_canvas"))
+
+        self.assertRedirects(response, reverse("settings"), fetch_redirect_response=False)
+        self.assertFalse(CanvasConnection.objects.filter(user=self.user).exists())
+        self.assertTrue(CanvasConnection.objects.filter(user=other).exists())
+
+    def test_canvas_features_ask_to_reconnect_after_disconnect(self):
+        """After disconnecting, Canvas-backed pages say to connect Canvas again."""
+        self.connect_canvas()
+        self.csrf_post(self.client, reverse("disconnect_canvas"))
+
+        for name in ("course_list", "assignment_list"):
+            response = self.client.get(reverse(name))
+            self.assertContains(response, "Connect Canvas to see your")
+
+    def test_disconnect_requires_csrf_token(self):
+        """A cross-site POST cannot disconnect Canvas."""
+        self.connect_canvas()
+
+        response = self.client.post(reverse("disconnect_canvas"))
+
+        self.assertEqual(response.status_code, 403)
+        self.assertTrue(CanvasConnection.objects.filter(user=self.user).exists())
+
+    # Account deletion
+
+    def make_student_data(self):
+        """Give the student a Canvas connection, an attached upload, and a calendar feed."""
+        self.connect_canvas()
+        study_file = upload(self.user)
+        assignment = Assignment.objects.create(
+            user=self.user, canvas_course_id=1, canvas_assignment_id=2, title="Essay",
+        )
+        Attachment.objects.create(user=self.user, assignment=assignment, study_file=study_file)
+        issue_subscription(self.user)
+        return study_file.file.name
+
+    def test_delete_page_asks_for_confirmation_without_deleting(self):
+        """Opening the delete page only asks; the account is kept."""
+        response = self.client.get(reverse("delete_account"))
+
+        self.assertContains(response, "Delete your account?")
+        self.assertTrue(get_user_model().objects.filter(pk=self.user.pk).exists())
+
+    def test_confirmed_deletion_removes_records_and_stored_files(self):
+        """Deleting removes the account, its records, and its uploaded files from storage."""
+        stored_name = self.make_student_data()
+        AccessLog.objects.create(
+            username=self.user.username, ip_address="192.0.2.1", user_agent="test",
+        )
+        self.assertTrue(default_storage.exists(stored_name))
+
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.csrf_post(self.client, reverse("delete_account"), {
+                "password": PASSWORD, "confirm": "on",
+            })
+
+        self.assertRedirects(response, reverse("login"), fetch_redirect_response=False)
+        self.assertFalse(get_user_model().objects.filter(pk=self.user.pk).exists())
+        for model in (CanvasConnection, StudyFile, Attachment, Assignment, CalendarSubscription):
+            self.assertFalse(model.objects.filter(user_id=self.user.pk).exists(), model)
+        self.assertFalse(AccessLog.objects.filter(username=self.user.username).exists())
+        self.assertFalse(Path(self.media_root, stored_name).exists())
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+    def test_deletion_requires_correct_password(self):
+        """A wrong password keeps the account and its files."""
+        stored_name = self.make_student_data()
+
+        response = self.csrf_post(self.client, reverse("delete_account"), {
+            "password": "not-my-password", "confirm": "on",
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(get_user_model().objects.filter(pk=self.user.pk).exists())
+        self.assertTrue(default_storage.exists(stored_name))
+
+    def test_deletion_requires_confirmation_checkbox(self):
+        """The correct password alone is not enough without ticking the confirmation."""
+        response = self.csrf_post(self.client, reverse("delete_account"), {"password": PASSWORD})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(get_user_model().objects.filter(pk=self.user.pk).exists())
+
+    def test_deletion_requires_csrf_token(self):
+        """A cross-site POST cannot delete the account."""
+        response = self.client.post(reverse("delete_account"), {
+            "password": PASSWORD, "confirm": "on",
+        })
+
+        self.assertEqual(response.status_code, 403)
+        self.assertTrue(get_user_model().objects.filter(pk=self.user.pk).exists())
+
+    def test_settings_links_to_privacy_controls(self):
+        """Settings links to each control; disconnect shows only with a saved connection."""
+        response = self.client.get(reverse("settings"))
+        self.assertContains(response, reverse("password_change"))
+        self.assertContains(response, reverse("delete_account"))
+        self.assertNotContains(response, reverse("disconnect_canvas"))
+
+        self.connect_canvas()
+        response = self.client.get(reverse("settings"))
+        self.assertContains(response, reverse("disconnect_canvas"))

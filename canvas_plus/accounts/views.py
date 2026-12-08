@@ -1,7 +1,7 @@
 """Views for account creation, sign in, and sign out."""
 from django.conf import settings
 from django.contrib import messages
-from django.contrib.auth import login, logout
+from django.contrib.auth import login, logout, update_session_auth_hash
 from django.contrib.auth.hashers import make_password
 from django.db import IntegrityError, transaction
 from django.utils.http import url_has_allowed_host_and_scheme
@@ -13,10 +13,14 @@ from django.core.exceptions import ImproperlyConfigured
 from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 
+from axes.models import AccessLog
+
 from calendar_feed.models import CalendarSubscription
 from calendar_feed.services import issue_subscription
 
-from .forms import CanvasConnectionForm, RegistrationForm
+from .forms import (
+    AccountPasswordChangeForm, CanvasConnectionForm, DeleteAccountForm, RegistrationForm,
+)
 from .canvas_client import CanvasAPIError, CanvasAuthenticationError, canvas_base_url, list_courses
 from .models import CanvasConnection
 from .login_forms import StudentAuthenticationForm
@@ -167,6 +171,53 @@ def settings_view(request):
             user=request.user
         ).exists(),
     })
+
+
+@sensitive_post_parameters()
+@never_cache
+@login_required
+def password_change_view(request):
+    """Change the password, keep this session, and sign out every other session."""
+    form = AccountPasswordChangeForm(request, request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        user = form.save()
+        # The new password hash invalidates other sessions; keep this one signed in.
+        update_session_auth_hash(request, user)
+        messages.success(request, "Your password was changed. Other devices were signed out.")
+        return redirect("settings")
+    return render(request, "accounts/password_change.html", {"form": form})
+
+
+@never_cache
+@login_required
+def disconnect_canvas_view(request):
+    """Confirm on GET; on POST delete the saved connection and its encrypted token."""
+    connection = CanvasConnection.objects.filter(user=request.user)
+    if request.method == "POST":
+        connection.delete()
+        messages.success(request, "Canvas disconnected. Your saved token was deleted.")
+        return redirect("settings")
+    return render(
+        request, "accounts/disconnect_canvas.html", {"canvas_saved": connection.exists()}
+    )
+
+
+@sensitive_post_parameters()
+@never_cache
+@login_required
+def delete_account_view(request):
+    """Confirm with the current password, then delete the account and everything it owns."""
+    form = DeleteAccountForm(request, request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        user = request.user
+        with transaction.atomic():
+            # Cascades remove every owned row; stored uploads are deleted after commit.
+            AccessLog.objects.filter(username=user.get_username()).delete()
+            user.delete()
+        logout(request)
+        messages.info(request, "Your account and stored files were deleted.")
+        return redirect("login")
+    return render(request, "accounts/delete_account.html", {"form": form})
 
 
 @require_POST

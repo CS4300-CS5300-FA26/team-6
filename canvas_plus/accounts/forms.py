@@ -1,7 +1,7 @@
 """Forms for account creation and Canvas connection credentials."""
 from django import forms
-from django.contrib.auth import get_user_model
-from django.contrib.auth.forms import UserCreationForm
+from django.contrib.auth import authenticate, get_user_model
+from django.contrib.auth.forms import PasswordChangeForm, UserCreationForm
 from django.core.exceptions import ValidationError
 
 
@@ -68,3 +68,52 @@ class CanvasConnectionForm(forms.Form):
         required=True,
         label="Canvas personal access token",
     )
+
+
+CURRENT_PASSWORD_ERROR = (
+    "Your current password was incorrect, or there were too many attempts. Try again later."
+)
+
+
+def confirm_current_password(request, password):
+    """Check the signed-in student's password through the login rate limiter."""
+    user = authenticate(request, username=request.user.get_username(), password=password)
+    if user is None or user.pk != request.user.pk:
+        raise ValidationError(CURRENT_PASSWORD_ERROR, code="password_incorrect")
+    return password
+
+
+class AccountPasswordChangeForm(PasswordChangeForm):
+    """Django's password change form, with guesses counted like failed sign-ins."""
+
+    def __init__(self, request, *args, **kwargs):
+        self.request = request
+        super().__init__(request.user, *args, **kwargs)
+
+    def clean_old_password(self):
+        """Verify the current password with authenticate() so Axes limits apply."""
+        return confirm_current_password(self.request, self.cleaned_data["old_password"])
+
+
+class DeleteAccountForm(forms.Form):
+    """Require the current password and an explicit acknowledgement before deletion."""
+
+    password = forms.CharField(
+        label="Current password",
+        strip=False,
+        widget=forms.PasswordInput(attrs={"autocomplete": "current-password"}),
+    )
+    confirm = forms.BooleanField(
+        label=(
+            "I understand this permanently deletes my account, Canvas connection, "
+            "assignments, study plans, and uploaded files."
+        ),
+    )
+
+    def __init__(self, request, *args, **kwargs):
+        self.request = request
+        super().__init__(*args, **kwargs)
+
+    def clean_password(self):
+        """Verify the current password with authenticate() so Axes limits apply."""
+        return confirm_current_password(self.request, self.cleaned_data["password"])
