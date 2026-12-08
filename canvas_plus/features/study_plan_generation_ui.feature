@@ -14,3 +14,15 @@ Feature: Generate a study plan from selected assignments
     Given a student on the availability page with selected eligible assignments and availability
     When they generate a plan without selecting assignments
     Then they are told to select at least one assignment
+
+  @prompt-injection
+  Scenario: Out-of-scope model proposals fail without saving a plan
+    Given a student with an adversarial assignment and availability
+    When the provider returns repeated out-of-scope proposals for the selected assignment
+    Then the planning failure is safe and no plan or sessions are saved
+
+  @prompt-injection
+  Scenario: An adversarial model notice is not displayed
+    Given a student with an adversarial assignment and availability
+    When the provider returns a valid session with an adversarial notice
+    Then the generated session is visible and the model notice is not displayed
