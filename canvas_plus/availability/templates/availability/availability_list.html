@@ -18,6 +18,24 @@
             <!-- The student's study plans, optionally narrowed to one day. -->
             <h2>Generated Plan</h2>
 
+            <!-- Shown only when a plan no longer fits my availability or due dates. -->
+            {% if out_of_date_reasons %}
+                <div class="plan-out-of-date" role="status">
+                    <p>Your study plan is out of date.</p>
+                    <ul>
+                        {% for plan, reasons in out_of_date_reasons.items %}{% for reason in reasons %}
+                            <li>{{ reason }}</li>
+                        {% endfor %}{% endfor %}
+                    </ul>
+                    <form method="post" action="{% url 'availability:discard_out_of_date' %}">
+                        {% csrf_token %}
+                        <!-- Only the plans listed above, so Discard never deletes one I was not shown. -->
+                        {% for plan in out_of_date_reasons %}<input type="hidden" name="plan" value="{{ plan.pk }}">{% endfor %}
+                        <button type="submit" class="button-danger">Discard out-of-date plans</button>
+                    </form>
+                </div>
+            {% endif %}
+
             <!-- GET only reads, so no CSRF token; it also makes ?date= bookmarkable. -->
             <form method="get">
                 <label for="study-day">Day</label>
