@@ -105,3 +105,19 @@ def step_account_gone(context):
     assert not CanvasConnection.objects.filter(user_id=user_id).exists()
     assert not StudyFile.objects.filter(user_id=user_id).exists()
     assert not context.study_file.file.storage.exists(context.stored_name)
+
+
+@when("I try to delete my account with the wrong password")
+def step_delete_wrong_password(context):
+    context.response = context.client.post(
+        reverse("delete_account"), {"password": "not-my-password", "confirm": "on"},
+    )
+    assert context.response.status_code == 200
+
+
+@then("my account, Canvas connection, and uploaded file are still saved")
+def step_account_kept(context):
+    assert get_user_model().objects.filter(pk=context.user.pk).exists()
+    assert CanvasConnection.objects.filter(user=context.user).exists()
+    assert StudyFile.objects.filter(pk=context.study_file.pk).exists()
+    assert context.study_file.file.storage.exists(context.stored_name)

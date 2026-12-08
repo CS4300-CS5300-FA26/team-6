@@ -26,3 +26,10 @@ Feature: Manage my credentials and personal data
     When I confirm deleting my account with my password
     Then I see "Your account and stored files were deleted."
     And my account, Canvas connection, and uploaded file are gone
+
+  Scenario: Wrong password keeps the account
+    Given I am a signed-in student with a saved Canvas connection
+    And I have uploaded a study file
+    When I try to delete my account with the wrong password
+    Then I see "Your current password was incorrect"
+    And my account, Canvas connection, and uploaded file are still saved
