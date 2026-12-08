@@ -7,7 +7,7 @@ import pytest
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
@@ -118,6 +118,27 @@ class RegistrationPrivacyTests(TestCase):
         self.assertEqual(response.redirect_chain, [(reverse("login"), 302)])
         self.assertEqual(response.status_code, 200)
         self.assertTrue(list(response.context["messages"]))
+
+    def test_database_rejects_case_variant_duplicate_username(self):
+        """The database enforces case-insensitive username uniqueness directly."""
+        with transaction.atomic():
+            with self.assertRaises(IntegrityError):
+                User.objects.create_user(username="alice", password=OTHER_PASSWORD)
+
+        self.assertEqual(User.objects.filter(username__iexact="alice").count(), 1)
+
+    def test_case_variant_race_past_form_check_returns_standard_redirect(self):
+        """If a case-variant duplicate races past clean_username, the DB index stops it cleanly."""
+        with patch(
+            "accounts.forms.RegistrationForm.clean_username",
+            side_effect=lambda: "alice",
+        ):
+            response = self._register("alice", follow=True)
+
+        self.assertEqual(response.redirect_chain, [(reverse("login"), 302)])
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(list(response.context["messages"]))
+        self.assertEqual(User.objects.filter(username__iexact="alice").count(), 1)
 
 
 @pytest.mark.integration
