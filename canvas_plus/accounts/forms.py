@@ -22,7 +22,7 @@ class RegistrationForm(UserCreationForm):  # pylint: disable=too-many-ancestors
         username = self.cleaned_data.get("username")
         self.username_taken = bool(
             username
-            and self._meta.model.objects.filter(username__iexact=username).exists()
+            and get_user_model().objects.filter(username__iexact=username).exists()
         )
         return username
 

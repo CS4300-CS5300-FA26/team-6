@@ -68,14 +68,14 @@ def step_both_receive_equivalent_feedback(context):
 
 
 @then('the existing "{username}" account keeps its original credentials')
-def step_existing_keeps_original_credentials(context, username):
+def step_existing_keeps_original_credentials(_context, username):
     user = get_user_model().objects.get(username=username)
     assert user.check_password(EXISTING_PASSWORD)
     assert not user.check_password(NEW_PASSWORD)
 
 
 @then('the new "{username}" account can sign in')
-def step_new_account_can_sign_in(context, username):
+def step_new_account_can_sign_in(_context, username):
     client = Client()
     response = client.post(
         reverse("login"),
