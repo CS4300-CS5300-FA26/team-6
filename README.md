@@ -42,6 +42,7 @@ team-6/
 │   │   ├── signals.py                  # Deletes a removed file's stored bytes after commit
 │   │   ├── sync.py
 │   │   ├── uploads.py                  # Upload size and per-user quota checks, save, remove
+│   │   ├── usage_budget.py             # Per-user AI and Canvas call budgets (docs/usage-budgets.md)
 │   │   ├── test_assignment_search.py
 │   │   ├── tests.py
 │   │   ├── urls.py
@@ -545,6 +546,10 @@ Joshua Douglas used Claude Code (Claude Opus 5.5) as the orchestrator and Gemini
 #### Upload cleanup and per-user quotas (issue 173)
 
 Joshua Douglas used Claude Code to plan the fix from the pentest report's recommendation for finding F3 and to review the result. Gemini 4 Neon (via Antigravity) drafted the code, the pytest and Behave tests, and the documentation updates. Claude Code tightened the cleanup command's test checks and flip-checked the tests by breaking the stored-file delete, the storage limit, and the cleanup age check on purpose; each break was caught. Claude Code ran pytest, Behave, and pylint with the CI settings before the PR was opened. After review on the PR, Claude Code wrote a failing test for simultaneous uploads getting past the quota and fixed it by re-checking the quota under a lock on the student's row.
+
+#### Per-user AI and Canvas budgets (issue 182)
+
+Joshua Douglas used Claude Code (Claude Opus 5.5) to implement the pentest report's recommended fix for finding I6: the existing effort-estimate quota was generalised into one per-user budget with a daily AI cap that also covers study plan generation, and an hourly Canvas budget for Canvas page loads, file fetches, and token checks. Claude Code wrote the pytest and Behave tests, flip-checked them by turning off each budget check on purpose, and updated the docs. Gemini 4 Neon (via Antigravity) reviewed the branch against the issue's acceptance criteria and the report finding before the PR was opened.
 
 ### Administrative Access Security
 
