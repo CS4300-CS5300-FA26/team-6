@@ -1,5 +1,8 @@
 """Tests for manual assignment effort estimate editing."""
 
+from datetime import timedelta
+from unittest.mock import Mock, patch
+
 import pytest
 
 from django.contrib.auth import get_user_model
@@ -10,8 +13,6 @@ from django.utils import timezone
 
 from assignments.models import Assignment, EffortEstimateAICall
 from study_plan.schema import EffortEstimate
-from unittest.mock import Mock, patch
-from datetime import timedelta
 
 @pytest.mark.django_db
 def test_owner_can_update_effort_estimate(client):

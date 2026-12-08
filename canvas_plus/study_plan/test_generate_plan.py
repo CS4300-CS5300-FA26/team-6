@@ -1234,7 +1234,7 @@ class GeneratePlanTests(TestCase):
             ),
         ]
 
-        with self.assertRaises(StudyPlanRetriesExhaustedError) as raised:
+        with self.assertRaises(StudyPlanRetriesExhaustedError):
             generate_plan(user, [assignment.id])
 
         self.assertEqual(client.responses.create.call_count, 2)
