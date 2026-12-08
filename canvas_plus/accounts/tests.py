@@ -78,9 +78,11 @@ class AccountFlowTests(TestCase):
                     get_user_model().objects.filter(username=username).exists()
                 )
 
-    def test_register_rejects_duplicate_usernames(self):
-        """Duplicate usernames re-render the form and create no user."""
-        get_user_model().objects.create_user(username="existinguser", password="s3cure-Pass-99")
+    def test_register_duplicate_username_does_not_create_or_disclose(self):
+        """Duplicate usernames give the same redirect as available ones and create no user."""
+        existing = get_user_model().objects.create_user(
+            username="existinguser", password="s3cure-Pass-99"
+        )
 
         response = self.client.post("/accounts/register/", {
             "username": "existinguser",
@@ -88,11 +90,13 @@ class AccountFlowTests(TestCase):
             "password2": "Another-Pass-88",
         })
 
-        self.assertEqual(response.status_code, 200)
+        self.assertRedirects(response, "/accounts/login/")
         self.assertEqual(
             get_user_model().objects.filter(username="existinguser").count(),
-            1
+            1,
         )
+        existing.refresh_from_db()
+        self.assertTrue(existing.check_password("s3cure-Pass-99"))
 
     def test_register_stores_hash_password(self):
         """Passwords are stored as hashes, not plain text."""
