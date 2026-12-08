@@ -9,11 +9,13 @@ from pathlib import Path
 
 from behave import given, when, then
 from bs4 import BeautifulSoup
+from django.core.files.storage import default_storage
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
 from django.urls import reverse
 
 from assignments.models import Assignment, Attachment, StudyFile
+from assignments.uploads import MAX_USER_FILE_COUNT, MAX_USER_STORAGE_BYTES
 
 
 @given("I am viewing an assignment deadline")
@@ -102,6 +104,7 @@ def step_saved_attachment_resources(context):
     context.target_attachment = Attachment.objects.get(
         user=context.user, study_file__original_name="lecture-notes.txt",
     )
+    context.target_stored_name = context.target_attachment.study_file.file.name
 
 
 @when("I click on the document from the calendar entry")
@@ -134,8 +137,13 @@ def step_target_attachment_removed(context):
     assert context.response.status_code == 200
     assert "lecture-notes.txt" not in context.response.content.decode()
     assert not Attachment.objects.filter(pk=context.target_attachment.pk).exists()
-    study_file = StudyFile.objects.get(pk=context.target_attachment.study_file_id)
-    assert Path(study_file.file.path).read_bytes() == b"lecture notes"
+    assert not StudyFile.objects.filter(pk=context.target_attachment.study_file_id).exists()
+
+
+@then("the unreferenced stored file is deleted")
+def step_unreferenced_stored_file_deleted(context):
+    assert not StudyFile.objects.filter(pk=context.target_attachment.study_file_id).exists()
+    assert not default_storage.exists(context.target_stored_name)
 
 
 @then("all other linked materials stay attached to the task")
@@ -207,3 +215,41 @@ def step_no_attachments_listed_on_card(context):
     assert Assignment.objects.count() == 0, "Viewing created an Assignment row"
     assert StudyFile.objects.count() == 0, "Viewing created a StudyFile row"
     assert Attachment.objects.count() == 0, "Viewing created an Attachment row"
+
+
+@given("I have reached my storage limit")
+def step_reached_storage_limit(context):
+    StudyFile.objects.create(
+        user=context.user,
+        file=f"study_files/{context.user.pk}/existing-full.bin",
+        original_name="existing-full.bin",
+        size=MAX_USER_STORAGE_BYTES,
+    )
+    context.initial_study_file_count = StudyFile.objects.count()
+
+
+@given("I have reached my file-count limit")
+def step_reached_file_count_limit(context):
+    StudyFile.objects.bulk_create([
+        StudyFile(
+            user=context.user,
+            file=f"study_files/{context.user.pk}/existing-{index}.txt",
+            original_name=f"existing-{index}.txt",
+            size=1,
+        )
+        for index in range(MAX_USER_FILE_COUNT)
+    ])
+    context.initial_study_file_count = StudyFile.objects.count()
+
+
+@when("I attach a study file to the assignment")
+def step_attach_single_study_file(context):
+    submit_attachment_batch(context, [SimpleUploadedFile("extra-notes.txt", b"extra")])
+
+
+@then("no new file is attached")
+def step_no_new_attachment_saved(context):
+    assert StudyFile.objects.count() == context.initial_study_file_count
+    assert Attachment.objects.count() == 0
+    assert Assignment.objects.count() == 0
+    assert not any(path.is_file() for path in Path(context.attachment_media).rglob("*"))

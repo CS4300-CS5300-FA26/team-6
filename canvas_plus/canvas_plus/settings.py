@@ -134,7 +134,7 @@ DATABASES = {
 # Only configure options if db is PostgreSQL
 if DATABASES["default"]["ENGINE"] == "django.db.backends.postgresql":
     DATABASES['default']['CONN_MAX_AGE'] = 600
-    DATABASES['default'].setdefault('OPTIONS', {})['sslmode'] = 'require'
+    DATABASES['default'].setdefault('OPTIONS', {}).setdefault('sslmode', 'require')
 
 
 # Password validation

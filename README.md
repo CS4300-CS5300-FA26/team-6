@@ -34,10 +34,14 @@ team-6/
 │   │   ├── templates/assignments/
 │   │   │   └── assignment_list.html
 │   │   │   └── search_assignments.html
+│   │   ├── management/commands/
+│   │   │   └── cleanup_orphaned_uploads.py  # Sweeps stored uploads no record points to
 │   │   ├── admin.py
 │   │   ├── apps.py
 │   │   ├── models.py
+│   │   ├── signals.py                  # Deletes a removed file's stored bytes after commit
 │   │   ├── sync.py
+│   │   ├── uploads.py                  # Upload size and per-user quota checks, save, remove
 │   │   ├── test_assignment_search.py
 │   │   ├── tests.py
 │   │   ├── urls.py
@@ -51,6 +55,8 @@ team-6/
 │   │   ├── views.py
 │   │   └── wsgi.py
 │   ├── courses/                        # Current course list, course pages, and syllabus files
+│   │   ├── migrations/
+│   │   │   └── 0001_initial.py         # Saved Grade Simulator setups table
 │   │   ├── templates/courses/
 │   │   │   ├── includes/
 │   │   │   │   ├── file_viewer.html    # In-place PDF viewer with a download link
@@ -58,7 +64,7 @@ team-6/
 │   │   │   ├── course_detail.html
 │   │   │   ├── course_list.html
 │   │   │   ├── file_download_failed.html
-│   │   │   ├── grade_sandbox.html      # Try what-if scores on my assignments
+│   │   │   ├── grade_sandbox.html      # The Grade Simulator page
 │   │   │   └── file_message.html       # Messages shown inside the file viewer
 │   │   ├── apps.py
 │   │   ├── assignment_summary.py       # Upcoming and past/graded summary selection
@@ -66,10 +72,12 @@ team-6/
 │   │   ├── current.py                  # Which courses count as current
 │   │   ├── files.py                    # Turns syllabus file links into viewers and downloads
 │   │   ├── grades.py                   # The current grade line on a course page
+│   │   ├── models.py                   # One saved Grade Simulator setup per student and course
 │   │   ├── sandbox.py                  # Grade sandbox math and its starting rows
 │   │   ├── sandbox_actions.py          # What each sandbox click does to my assignments
 │   │   ├── sandbox_forms.py            # What the sandbox accepts when I type
-│   │   ├── sandbox_views.py            # Grade sandbox page, session, and live recalculation
+│   │   ├── sandbox_saved.py            # A saved setup brought up to date with Canvas
+│   │   ├── sandbox_views.py            # Grade sandbox page, session, saving, and live recalculation
 │   │   ├── syllabus.py                 # Makes Canvas syllabus HTML safe to show
 │   │   ├── test_current.py
 │   │   ├── test_files.py
@@ -77,6 +85,7 @@ team-6/
 │   │   ├── test_sandbox.py
 │   │   ├── test_sandbox_adjust.py
 │   │   ├── test_sandbox_categories.py
+│   │   ├── test_sandbox_save.py
 │   │   ├── test_sandbox_views.py
 │   │   ├── test_syllabus.py
 │   │   ├── tests.py
@@ -93,6 +102,7 @@ team-6/
 │   │   │   ├── course_list_steps.py
 │   │   │   ├── grade_sandbox_steps.py
 │   │   │   ├── landing_steps.py
+│   │   │   ├── save_grade_simulator_steps.py
 │   │   │   └── set_up_categories_steps.py
 │   │   ├── adjust_assignments.feature
 │   │   ├── assignments_page.feature
@@ -104,6 +114,7 @@ team-6/
 │   │   ├── courses.feature
 │   │   ├── grade_sandbox.feature
 │   │   ├── landing_page.feature
+│   │   ├── save_grade_simulator.feature
 │   │   ├── set_up_categories.feature
 │   │   └── syllabus_files.feature
 │   ├── static/js/htmx.min.js           # Pinned htmx 2.0.4 for the grade sandbox
@@ -214,6 +225,13 @@ configuration prevents startup in every mode. See the
 [assignment upload guide](docs/assignment-models.md#upload-storage) for the storage
 options and quotas. Uploaded files have no public media route.
 
+Removing a file's last attachment, or deleting an account, deletes the stored
+file once the database change commits. To sweep anything left behind by a failed
+storage delete or an interrupted upload, run
+`python manage.py cleanup_orphaned_uploads` periodically (for example with Heroku
+Scheduler). It only deletes files under `study_files/` that no record points to
+and that are more than an hour old.
+
 ## Running the application
 
 From the repository root, enter the Django project directory and apply the database migrations:
@@ -311,6 +329,7 @@ Assignment search supports:
 - Course name display in search results
 - Direct links back to the assignment in Canvas
 - Empty-search validation
+- Invalid-character rejection (such as NUL bytes)
 - No-results messaging
 
 Search runs against locally synchronized `Assignment` records rather than making a live Canvas API request for every search. Only assignments owned by the signed-in student and currently marked as `synced` are included in normal search results.
@@ -487,3 +506,11 @@ Stephen Tovar used copilot to assist with creating the .ics serialization and ca
 #### Keep the calendar feed current (issue 46)
 
 Joshua Douglas directed verification that the next feed refresh reflects added, edited, and removed deadlines and study sessions. The Qwen4 35B A3B local model (via OpenCode) drafted the pytest tests, Behave acceptance scenarios, and documentation updates, and Claude Code reviewed the changes.
+
+#### Handle malformed search, date, and AI inputs (issue 175)
+
+Joshua Douglas used Claude Code (Claude Opus 5.5) as the orchestrator and Gemini 4 Neon (via Antigravity) to implement the pentest report's recommended fix for finding F5: Django forms for search and date query parameters, catching date overflow, a manual-entry fallback when AI estimation fails, and PostgreSQL regression tests in CI. Claude Code reviewed the changes, simplified the date validation, and re-ran the tests, confirming that the NUL-character tests fail against PostgreSQL without the fix.
+
+#### Upload cleanup and per-user quotas (issue 173)
+
+Joshua Douglas used Claude Code to plan the fix from the pentest report's recommendation for finding F3 and to review the result. Gemini 4 Neon (via Antigravity) drafted the code, the pytest and Behave tests, and the documentation updates. Claude Code tightened the cleanup command's test checks and flip-checked the tests by breaking the stored-file delete, the storage limit, and the cleanup age check on purpose; each break was caught. Claude Code ran pytest, Behave, and pylint with the CI settings before the PR was opened. After review on the PR, Claude Code wrote a failing test for simultaneous uploads getting past the quota and fixed it by re-checking the quota under a lock on the student's row.

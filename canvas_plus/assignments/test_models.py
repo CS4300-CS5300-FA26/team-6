@@ -186,15 +186,42 @@ class StudyFileModelTests(MediaRootTestCase):
 
         self.assertEqual(str(study_file), "chapter-1-notes.pdf")
 
-    def test_deleting_user_removes_rows_but_not_stored_files(self):
-        """Account deletion cascades the row; the stored bytes are left in place."""
+    def test_deleting_user_removes_rows_and_stored_files_after_commit(self):
+        """Account deletion cascades StudyFile rows and deletes stored bytes after commit."""
         study_file = upload(self.user, "notes.pdf")
         stored_path = Path(study_file.file.path)
 
-        self.user.delete()
+        with self.captureOnCommitCallbacks(execute=True) as callbacks:
+            self.user.delete()
 
+        self.assertEqual(len(callbacks), 1)
         self.assertFalse(StudyFile.objects.filter(pk=study_file.pk).exists())
+        self.assertFalse(stored_path.exists())
+
+    def test_rolled_back_or_uncommitted_delete_preserves_stored_bytes(self):
+        """Stored bytes survive a rolled-back delete and remain until commit."""
+        study_file = upload(self.user, "notes.pdf")
+        study_file_pk = study_file.pk
+        stored_path = Path(study_file.file.path)
+
+        with self.captureOnCommitCallbacks(execute=False) as callbacks:
+            with self.assertRaises(RuntimeError):
+                with transaction.atomic():
+                    self.user.delete()
+                    self.assertTrue(stored_path.exists())
+                    raise RuntimeError("Force rollback")
+
+        self.assertEqual(callbacks, [])
+        self.assertTrue(StudyFile.objects.filter(pk=study_file_pk).exists())
         self.assertTrue(stored_path.exists())
+
+        with self.captureOnCommitCallbacks(execute=False) as callbacks:
+            StudyFile.objects.get(pk=study_file_pk).delete()
+            self.assertTrue(stored_path.exists())
+
+        self.assertEqual(len(callbacks), 1)
+        callbacks[0]()
+        self.assertFalse(stored_path.exists())
 
 
 @pytest.mark.unit
