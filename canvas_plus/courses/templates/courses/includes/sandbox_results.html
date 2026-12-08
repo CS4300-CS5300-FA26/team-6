@@ -1,6 +1,7 @@
 {# The pieces a slider changes: the grade replaces the old one; totals, labels, and #}
 {# changed marks swap in by id. Sliders themselves are never replaced mid-drag. #}
 {% include "courses/includes/sandbox_grade.html" %}
+{% include "courses/includes/sandbox_status.html" with oob=True %}
 {% for group in categories %}
   {% include "courses/includes/sandbox_total.html" with oob=True %}
   {% for item in group.rows %}

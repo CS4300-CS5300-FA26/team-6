@@ -677,7 +677,8 @@ class WeightsNoteTests(CategoryTestCase):
         self.assertIsNone(self.note(self.client.get(self.url)))
 
 
-RESET_CONFIRM = "Reset everything back to what Canvas has? Your changes here will be lost."
+RESET_CONFIRM = ("Reset everything back to what Canvas has? "
+                 "Your changes here and anything you saved will be lost.")
 
 
 @pytest.mark.integration

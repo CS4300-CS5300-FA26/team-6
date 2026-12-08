@@ -6,13 +6,14 @@ import requests
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ImproperlyConfigured, ValidationError
-from django.http import FileResponse, Http404
+from django.http import FileResponse, Http404, HttpResponse, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 from django.db.models import Q
+from ai_inference.exceptions import AIInferenceError
 from accounts.canvas_client import (
     CanvasAPIError,
     CanvasAuthenticationError,
@@ -25,7 +26,6 @@ from accounts.canvas_client import (
 )
 from accounts.models import CanvasConnection, SavedTokenError
 from accounts.course_cache import cached_courses
-from ai_inference.exceptions import AIInferenceError
 from .grades import RECENT_WINDOW, recent_grades
 from .models import Attachment, Assignment
 from .priority import priority
@@ -37,7 +37,16 @@ from .uploads import (
 )
 from .week import this_week_context
 from .forms import AssignmentSearchForm, EffortEstimateForm
-from study_plan.effort_estimation import estimate_and_save_assignment_effort
+from .effort_estimation import (
+    AI_CALL_LIMIT,
+    EffortEstimationQuotaUnavailable,
+    ai_call_quota_status,
+    reserve_ai_call,
+)
+from study_plan.effort_estimation import (
+    estimate_and_save_assignment_effort,
+    is_eligible_for_automatic_estimate,
+)
 from study_plan.exceptions import StudyPlanError
 from study_plan.generate import generate_plan
 
@@ -354,11 +363,22 @@ def remove_attachment(request, attachment_id):
     return render(request, "assignments/remove_attachment.html", {"attachment": attachment})
     
 @login_required
+@require_http_methods(["GET", "POST", "HEAD", "OPTIONS"])
 def edit_effort_estimate(request, course_id, assignment_id):
     """Allow a student to set or update an assignment effort estimate."""
 
+    quota_reached = None
+    quota_status_unavailable = False
+
+    if request.method == "OPTIONS":
+        return HttpResponse(headers={"Allow": "GET, POST, HEAD, OPTIONS"})
+
+    if request.method == "POST":
+        action = request.POST.get("action")
+        if action not in ("manual", "automatic"):
+            return HttpResponseBadRequest("A supported action is required.")
+
     # First look for an existing local Assignment owned by this student.
-    # If one exists, we can edit it without requiring another Canvas request.
     local_assignment = Assignment.objects.filter(
         user=request.user,
         canvas_course_id=course_id,
@@ -410,79 +430,146 @@ def edit_effort_estimate(request, course_id, assignment_id):
     # Handle a submitted manual estimate.
     if request.method == "POST":
 
-        # If no local row exists yet, create an unsaved Assignment
-        # from the verified Canvas snapshot.
-        if local_assignment is None:
-            local_assignment = Assignment(
-                user=request.user,
-                canvas_course_id=course_id,
-                canvas_assignment_id=assignment_id,
-                title=canvas_assignment["title"],
-                course=canvas_assignment["course_name"],
-                due_date=canvas_assignment["due_date"],
-                description=canvas_assignment.get("description"),
+        # Handle only explicit state-changing POST actions.
+        action = request.POST["action"]
+
+        if action == "automatic" and not is_eligible_for_automatic_estimate(
+            canvas_assignment.get("title"),
+            canvas_assignment.get("due_date"),
+            canvas_assignment.get("description"),
+        ):
+            messages.info(
+                request,
+                "Automatic estimation was unavailable. Please enter an estimate manually.",
+            )
+            form = EffortEstimateForm(instance=local_assignment)
+            canvas_assignment["estimated_effort_minutes"] = (
+                local_assignment.estimated_effort_minutes
+                if local_assignment is not None
+                else None
+            )
+            canvas_assignment["effort_estimate_source"] = (
+                local_assignment.effort_estimate_source
+                if local_assignment is not None
+                else None
             )
 
-        # Bind the submitted estimate to the local Assignment.
-        form = EffortEstimateForm(
-            request.POST,
-            instance=local_assignment,
-        )
+        elif action == "manual":
+            # If no local row exists yet, create an unsaved Assignment
+            # from the verified Canvas snapshot.
+            if local_assignment is None:
+                local_assignment = Assignment(
+                    user=request.user,
+                    canvas_course_id=course_id,
+                    canvas_assignment_id=assignment_id,
+                    title=canvas_assignment["title"],
+                    course=canvas_assignment["course_name"],
+                    due_date=canvas_assignment["due_date"],
+                    description=canvas_assignment.get("description"),
+                )
 
-        # Save a valid student-entered estimate.
-        if form.is_valid():
-            updated_assignment = form.save(commit=False)
+            # Bind the submitted estimate to the local Assignment.
+            form = EffortEstimateForm(
+                request.POST,
+                instance=local_assignment,
+            )
 
-            # Record that the student manually entered or changed the value.
-            updated_assignment.effort_estimate_source = "manual"
+            # Save a valid student-entered estimate.
+            if form.is_valid():
+                updated_assignment = form.save(commit=False)
 
-            # Save the new local row or update the existing one.
-            updated_assignment.save()
+                # Record that the student manually entered or changed the value.
+                updated_assignment.effort_estimate_source = "manual"
 
-            return redirect("assignment_list")
+                # Save the new local row or update the existing one.
+                updated_assignment.save()
+
+                return redirect("assignment_list")
+
+        elif action == "automatic":
+            try:
+                quota_reserved = reserve_ai_call(request.user)
+            except EffortEstimationQuotaUnavailable:
+                messages.error(
+                    request,
+                    "Automatic estimation is temporarily unavailable because "
+                    "usage could not be verified.",
+                )
+                form = EffortEstimateForm(instance=local_assignment)
+                quota_reached = True
+                quota_status_unavailable = True
+            else:
+                if not quota_reserved:
+                    messages.error(
+                        request,
+                        "Automatic estimation limit reached. Please try again "
+                        "later or enter an estimate manually.",
+                    )
+                    form = EffortEstimateForm(instance=local_assignment)
+                    quota_reached = True
+                else:
+                    if local_assignment is None:
+                        local_assignment = Assignment(
+                            user=request.user,
+                            canvas_course_id=course_id,
+                            canvas_assignment_id=assignment_id,
+                            title=canvas_assignment["title"],
+                            course=canvas_assignment["course_name"],
+                            due_date=canvas_assignment["due_date"],
+                            description=canvas_assignment.get("description"),
+                        )
+                        local_assignment.save()
+
+                    try:
+                        estimate = estimate_and_save_assignment_effort(
+                            assignment=local_assignment,
+                            assignment_information=canvas_assignment.get(
+                                "description"
+                            ),
+                        )
+                        if estimate is not None:
+                            return redirect("assignment_list")
+                        messages.info(
+                            request,
+                            "Automatic estimation was unavailable. Please "
+                            "enter an estimate manually.",
+                        )
+                    except AIInferenceError:
+                        messages.error(
+                            request,
+                            "Automatic estimation is unavailable. Please "
+                            "enter an estimate manually.",
+                        )
+
+                    canvas_assignment["estimated_effort_minutes"] = (
+                        local_assignment.estimated_effort_minutes
+                    )
+                    canvas_assignment["effort_estimate_source"] = (
+                        local_assignment.effort_estimate_source
+                    )
+                    form = EffortEstimateForm(instance=local_assignment)
 
     else:
-        # If this Canvas assignment does not already exist locally, create it when the student explicitly opens the effort page.
-        if local_assignment is None:
-            local_assignment = Assignment.objects.create(
-                user=request.user,
-                canvas_course_id=course_id,
-                canvas_assignment_id=assignment_id,
-                title=canvas_assignment["title"],
-                course=canvas_assignment["course_name"],
-                due_date=canvas_assignment["due_date"],
-                description=canvas_assignment.get("description"),
-            )
-
-        # Attempt to generate an automatic effort estimate using the assignment description supplied by Canvas.
-        # If there is not enough information, the helper returns None and the student can enter an estimate manually instead.
-        if local_assignment.estimated_effort_minutes is None:
-            try:
-                estimate_and_save_assignment_effort(
-                    assignment=local_assignment,
-                    assignment_information=canvas_assignment.get("description"),
-                )
-            except AIInferenceError as error:
-                logger.warning(
-                    "Automatic effort estimation unavailable for assignment %s: %s",
-                    local_assignment.pk,
-                    type(error).__name__,
-                )
-                messages.warning(
-                    request,
-                    "Automatic estimate is unavailable right now. Enter your own estimate below.",
-                )
-
-        # Add any newly generated estimate to the template context.
+        # GET rendering is read-only. Existing estimates are displayed from
+        # the local Assignment; missing estimates remain missing.
         canvas_assignment["estimated_effort_minutes"] = (
             local_assignment.estimated_effort_minutes
+            if local_assignment is not None
+            else None
         )
         canvas_assignment["effort_estimate_source"] = (
             local_assignment.effort_estimate_source
+            if local_assignment is not None
+            else None
         )
 
-        # Pre-fill the form with either the saved automatic estimate or an existing manual estimate.
-        form = EffortEstimateForm(instance=local_assignment)
+        if local_assignment is not None:
+            form = EffortEstimateForm(instance=local_assignment)
+        else:
+            form = EffortEstimateForm()
+
+    if quota_reached is None:
+        quota_reached, quota_status_unavailable = ai_call_quota_status(request.user)
 
     # Display the manual effort-estimate form.
     return render(
@@ -491,5 +578,8 @@ def edit_effort_estimate(request, course_id, assignment_id):
         {
             "form": form,
             "assignment": canvas_assignment,
+            "quota_reached": quota_reached,
+            "quota_status_unavailable": quota_status_unavailable,
+            "ai_call_limit": AI_CALL_LIMIT,
         },
     )
