@@ -32,3 +32,9 @@ LOCMEM_CACHE = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMem
 ADMIN_ALLOWED_IPS = ["0.0.0.0/0", "::/0"]
 ADMIN_URL_PATH = "admin/"
 HEROKU_TRUSTED_INGRESS = False
+
+# Test client requests run over plain HTTP unless a test opts into production HTTPS settings.
+SECURE_SSL_REDIRECT = False
+SESSION_COOKIE_SECURE = False
+CSRF_COOKIE_SECURE = False
+SECURE_HSTS_SECONDS = 0
