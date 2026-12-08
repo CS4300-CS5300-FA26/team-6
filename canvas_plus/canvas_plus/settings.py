@@ -48,10 +48,10 @@ SECURE_SSL_REDIRECT = not DEBUG
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
 SECURE_HSTS_SECONDS = 0 if DEBUG else env.int("DJANGO_SECURE_HSTS_SECONDS", default=3600)
-SECURE_HSTS_INCLUDE_SUBDOMAINS = False
+SECURE_HSTS_INCLUDE_SUBDOMAINS = not DEBUG
 SECURE_HSTS_PRELOAD = False
-# Conservative HSTS rollout: keep includeSubDomains and preload off by default.
-SILENCED_SYSTEM_CHECKS = ["security.W005", "security.W021"]
+# HSTS preload is deliberately kept off by default.
+SILENCED_SYSTEM_CHECKS = ["security.W021"]
 HEROKU_TRUSTED_INGRESS = env.bool("HEROKU_TRUSTED_INGRESS", default=False)
 AXES_CLIENT_IP_CALLABLE = "accounts.login_client_ip.get_client_ip"
 

@@ -238,8 +238,8 @@ Live application: https://canvas-plus.dev
 
 With `DJANGO_DEBUG=False`, Django redirects HTTP requests to HTTPS (trusting Heroku's
 `X-Forwarded-Proto: https` header), marks session and CSRF cookies `Secure`, and sends a
-conservative `Strict-Transport-Security` header (`max-age=3600`, without `includeSubDomains`
-or `preload`). Set `DJANGO_SECURE_HSTS_SECONDS` to adjust the HSTS max-age in production.
+`Strict-Transport-Security` header (`max-age=3600; includeSubDomains`, with `preload`
+off). Set `DJANGO_SECURE_HSTS_SECONDS` to adjust the HSTS max-age in production.
 
 ## Connecting a Canvas account
 

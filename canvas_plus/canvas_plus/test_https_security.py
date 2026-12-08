@@ -87,7 +87,7 @@ def test_production_settings_enable_https_and_secure_cookies():
     assert prod["SESSION_COOKIE_SECURE"] is True
     assert prod["CSRF_COOKIE_SECURE"] is True
     assert prod["SECURE_HSTS_SECONDS"] == 3600
-    assert prod["SECURE_HSTS_INCLUDE_SUBDOMAINS"] is False
+    assert prod["SECURE_HSTS_INCLUDE_SUBDOMAINS"] is True
     assert prod["SECURE_HSTS_PRELOAD"] is False
 
 
@@ -116,6 +116,7 @@ def test_debug_settings_disable_https_enforcement_for_local_http():
     assert dev["SESSION_COOKIE_SECURE"] is False
     assert dev["CSRF_COOKIE_SECURE"] is False
     assert dev["SECURE_HSTS_SECONDS"] == 0
+    assert dev["SECURE_HSTS_INCLUDE_SUBDOMAINS"] is False
 
 
 @pytest.mark.integration
@@ -140,7 +141,13 @@ def test_deploy_check_reports_no_missing_transport_security_settings():
     combined = f"{result.stdout}\n{result.stderr}"
 
     assert result.returncode == 0, combined
-    for code in ("security.W004", "security.W008", "security.W012", "security.W016"):
+    for code in (
+        "security.W004",
+        "security.W005",
+        "security.W008",
+        "security.W012",
+        "security.W016",
+    ):
         assert code not in combined
 
 
@@ -177,8 +184,10 @@ class ProductionHttpsBehaviorTests(TestCase):
 
         self.assertEqual(landing.status_code, 200)
         self.assertEqual(health.status_code, 200)
-        self.assertEqual(landing["Strict-Transport-Security"], "max-age=3600")
-        self.assertNotIn("includeSubDomains", landing["Strict-Transport-Security"])
+        self.assertEqual(
+            landing["Strict-Transport-Security"],
+            "max-age=3600; includeSubDomains",
+        )
         self.assertNotIn("preload", landing["Strict-Transport-Security"])
 
     def test_production_https_sets_secure_session_and_csrf_cookies(self):
