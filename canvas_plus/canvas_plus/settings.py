@@ -125,6 +125,13 @@ AXES_COOLOFF_TIME = timedelta(minutes=15)
 AXES_RESET_COOL_OFF_ON_FAILURE_DURING_LOCKOUT = True
 AXES_RESET_ON_SUCCESS = False
 
+# Registration attempt throttle (per client IP).
+REGISTRATION_ATTEMPT_LIMIT = env.int("REGISTRATION_ATTEMPT_LIMIT", default=5)
+REGISTRATION_ATTEMPT_WINDOW_SECONDS = env.int(
+    "REGISTRATION_ATTEMPT_WINDOW_SECONDS", default=900
+)
+REGISTRATION_CHALLENGE_AFTER = env.int("REGISTRATION_CHALLENGE_AFTER", default=3)
+
 
 # Database
 # https://docs.djangoproject.com/en/6.1/ref/settings/#databases

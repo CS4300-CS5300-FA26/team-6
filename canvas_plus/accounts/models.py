@@ -4,6 +4,7 @@ from cryptography.fernet import Fernet, InvalidToken
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from django.db import models
+from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 
 
@@ -43,3 +44,18 @@ class CanvasConnection(models.Model):
             return token_cipher().decrypt(self.encrypted_token.encode()).decode()
         except (InvalidToken, UnicodeError):
             raise SavedTokenError("Your saved Canvas connection could not be read.") from None
+
+
+class RegistrationAttempt(models.Model):
+    """Timestamped registration POST per client IP for rolling-window throttling."""
+
+    ip_address = models.CharField(max_length=45)
+    attempted_at = models.DateTimeField(default=timezone.now, db_index=True)
+    objects = models.Manager()
+
+    class Meta:  # pylint: disable=too-few-public-methods
+        """Index attempts by client IP and timestamp for rolling-window queries."""
+
+        indexes = [
+            models.Index(fields=["ip_address", "attempted_at"]),
+        ]

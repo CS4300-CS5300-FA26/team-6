@@ -1,5 +1,9 @@
 """Views for account creation, sign in, and sign out."""
+from django.conf import settings
+from django.contrib import messages
 from django.contrib.auth import login, logout
+from django.contrib.auth.hashers import make_password
+from django.db import IntegrityError, transaction
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.shortcuts import redirect, render
 from django.urls import reverse
@@ -16,14 +20,72 @@ from .forms import CanvasConnectionForm, RegistrationForm
 from .canvas_client import CanvasAPIError, CanvasAuthenticationError, canvas_base_url, list_courses
 from .models import CanvasConnection
 from .login_forms import StudentAuthenticationForm
+from .registration_throttle import (
+    CHALLENGE_ERROR_MESSAGE,
+    REGISTRATION_THROTTLE_MESSAGE,
+    is_registration_throttled,
+    issue_registration_challenge,
+    registration_attempt_count,
+    verify_registration_challenge,
+)
+
+REGISTRATION_FEEDBACK_MESSAGE = (
+    "If that username was available, your account is ready — sign in below. "
+    "If you can't sign in, register again with a different username."
+)
 
 
 def register_view(request):
-    """Show the registration form, or create the account on a valid POST."""
-    form = RegistrationForm(request.POST or None)
-    if request.method == "POST" and form.is_valid():
-        form.save()
-        return redirect("login")
+    """Show the registration form, or handle a valid POST without disclosing taken usernames."""
+    if request.method == "POST":
+        attempts_before = registration_attempt_count(request)
+        if is_registration_throttled(request):
+            return render(
+                request,
+                "accounts/register.html",
+                {
+                    "form": RegistrationForm(),
+                    "throttle_error": REGISTRATION_THROTTLE_MESSAGE,
+                },
+                status=429,
+            )
+        if (
+            attempts_before >= settings.REGISTRATION_CHALLENGE_AFTER
+            and not verify_registration_challenge(request)
+        ):
+            form = RegistrationForm(
+                initial={"username": request.POST.get("username", "")},
+            )
+            form.fail_challenge(
+                issue_registration_challenge(request),
+                CHALLENGE_ERROR_MESSAGE,
+            )
+            return render(request, "accounts/register.html", {"form": form})
+
+        form = RegistrationForm(request.POST)
+        if form.is_valid():
+            if form.username_taken:
+                make_password(form.cleaned_data["password1"])
+            else:
+                try:
+                    with transaction.atomic():
+                        form.save()
+                except IntegrityError:
+                    pass
+            messages.info(request, REGISTRATION_FEEDBACK_MESSAGE)
+            return redirect("login")
+
+        if registration_attempt_count(request) >= settings.REGISTRATION_CHALLENGE_AFTER:
+            data = form.data.copy()
+            data.pop("challenge_answer", None)
+            form.data = data
+            form.add_challenge_field(issue_registration_challenge(request))
+        return render(request, "accounts/register.html", {"form": form})
+
+    challenge_prompt = None
+    if registration_attempt_count(request) >= settings.REGISTRATION_CHALLENGE_AFTER:
+        challenge_prompt = issue_registration_challenge(request)
+    form = RegistrationForm(challenge_prompt=challenge_prompt)
     return render(request, "accounts/register.html", {"form": form})
 
 
