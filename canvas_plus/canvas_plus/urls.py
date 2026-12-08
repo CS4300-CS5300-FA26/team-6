@@ -31,7 +31,7 @@ def health_check(request):
 
 urlpatterns = [
     path("", landing, name="home"),
-    path('admin/', admin.site.urls),
+    path(settings.ADMIN_URL_PATH, admin.site.urls),
     path('assignments/', include("assignments.urls")),
     path('accounts/', include("accounts.urls")),
     path('courses/', include("courses.urls")),

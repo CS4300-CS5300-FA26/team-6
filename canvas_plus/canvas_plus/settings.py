@@ -44,8 +44,21 @@ else:
 # Retrieve hostname from environment variable, default to localhost and
 ALLOWED_HOSTS = env.list('DJANGO_ALLOWED_HOSTS', default=['localhost', '127.0.0.1'])
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+SECURE_SSL_REDIRECT = not DEBUG
+SESSION_COOKIE_SECURE = not DEBUG
+CSRF_COOKIE_SECURE = not DEBUG
+SECURE_HSTS_SECONDS = 0 if DEBUG else env.int("DJANGO_SECURE_HSTS_SECONDS", default=3600)
+SECURE_HSTS_INCLUDE_SUBDOMAINS = not DEBUG
+SECURE_HSTS_PRELOAD = False
+# HSTS preload is deliberately kept off by default.
+SILENCED_SYSTEM_CHECKS = ["security.W021"]
 HEROKU_TRUSTED_INGRESS = env.bool("HEROKU_TRUSTED_INGRESS", default=False)
 AXES_CLIENT_IP_CALLABLE = "accounts.login_client_ip.get_client_ip"
+
+# Configure the administrative route and approved client networks.
+# An empty allowlist denies administrative access by default.
+ADMIN_URL_PATH = env.str("ADMIN_URL_PATH", default="admin/")
+ADMIN_ALLOWED_IPS = env.list("ADMIN_ALLOWED_IPS", default=[])
 
 # Origins (with scheme) allowed to submit POSTs, needed behind an HTTPS proxy.
 CSRF_TRUSTED_ORIGINS = env.list('DJANGO_CSRF_TRUSTED_ORIGINS', default=[])
@@ -71,6 +84,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    'accounts.admin_access.AdminAccessMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
