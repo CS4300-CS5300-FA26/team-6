@@ -26,3 +26,9 @@ STORAGES = {
 # Cached Canvas data must not leak between tests; caching tests opt in to LOCMEM_CACHE.
 CACHES = {"default": {"BACKEND": "django.core.cache.backends.dummy.DummyCache"}}
 LOCMEM_CACHE = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
+
+# Test client requests run over plain HTTP unless a test opts into production HTTPS settings.
+SECURE_SSL_REDIRECT = False
+SESSION_COOKIE_SECURE = False
+CSRF_COOKIE_SECURE = False
+SECURE_HSTS_SECONDS = 0

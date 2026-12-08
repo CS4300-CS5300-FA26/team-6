@@ -44,6 +44,14 @@ else:
 # Retrieve hostname from environment variable, default to localhost and
 ALLOWED_HOSTS = env.list('DJANGO_ALLOWED_HOSTS', default=['localhost', '127.0.0.1'])
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+SECURE_SSL_REDIRECT = not DEBUG
+SESSION_COOKIE_SECURE = not DEBUG
+CSRF_COOKIE_SECURE = not DEBUG
+SECURE_HSTS_SECONDS = 0 if DEBUG else env.int("DJANGO_SECURE_HSTS_SECONDS", default=3600)
+SECURE_HSTS_INCLUDE_SUBDOMAINS = not DEBUG
+SECURE_HSTS_PRELOAD = False
+# HSTS preload is deliberately kept off by default.
+SILENCED_SYSTEM_CHECKS = ["security.W021"]
 HEROKU_TRUSTED_INGRESS = env.bool("HEROKU_TRUSTED_INGRESS", default=False)
 AXES_CLIENT_IP_CALLABLE = "accounts.login_client_ip.get_client_ip"
 
