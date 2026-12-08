@@ -1,5 +1,5 @@
 """Behavior steps for adjusting my assignments in the grade sandbox."""
-# pylint: disable=import-error,missing-function-docstring,not-callable
+# pylint: disable=missing-function-docstring,not-callable
 from behave import given, then, when
 from bs4 import BeautifulSoup
 

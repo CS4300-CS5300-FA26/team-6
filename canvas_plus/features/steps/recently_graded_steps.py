@@ -1,6 +1,6 @@
 """Executable issue #40 scenarios; Canvas grade data is faked."""
 # Behave decorators are callable; pylint cannot infer their dynamic registration.
-# pylint: disable=not-callable,missing-function-docstring,import-error
+# pylint: disable=not-callable,missing-function-docstring
 
 from datetime import timedelta
 from unittest.mock import patch

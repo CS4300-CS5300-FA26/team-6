@@ -10,7 +10,7 @@ from django.contrib.auth import get_user_model
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
-from availability.models import Availability  # pylint: disable=import-error
+from availability.models import Availability
 
 
 @given("I am logged in as a student")

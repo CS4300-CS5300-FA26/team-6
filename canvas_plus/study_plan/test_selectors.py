@@ -9,7 +9,6 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.utils import timezone
 
-# pylint: disable=import-error
 from assignments.models import Assignment
 from study_plan.models import StudyPlan, StudySession
 from study_plan.selectors import plan_sessions, study_plan_context

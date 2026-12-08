@@ -26,7 +26,7 @@ def item(title, days=None, score=None):
 ])
 def test_split_summary(assignments, upcoming, past):
     """Each view has the correct membership and ordering; trimming is the view's job."""
-    from courses.assignment_summary import split_assignments  # pylint: disable=import-outside-toplevel,import-error
+    from courses.assignment_summary import split_assignments  # pylint: disable=import-outside-toplevel
     result = split_assignments(assignments, NOW)
     assert [entry["title"] for entry in result["upcoming"]] == upcoming
     assert [entry["title"] for entry in result["past"]] == past

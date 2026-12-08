@@ -1,5 +1,5 @@
 """Acceptance steps for the per-course assignments summary."""
-# pylint: disable=import-error,missing-function-docstring,not-callable
+# pylint: disable=missing-function-docstring,not-callable
 from datetime import datetime, timezone
 from unittest.mock import patch
 

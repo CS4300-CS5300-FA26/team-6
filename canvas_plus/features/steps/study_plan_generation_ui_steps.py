@@ -1,6 +1,6 @@
 """Behave steps for generating a plan from locally synced assignments."""
 # Behave decorators are callable; pylint cannot infer their dynamic registration.
-# pylint: disable=not-callable,missing-function-docstring,import-error
+# pylint: disable=not-callable,missing-function-docstring
 
 from datetime import datetime, time, timedelta
 from unittest.mock import Mock, patch

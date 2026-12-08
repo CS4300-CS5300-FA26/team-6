@@ -1,6 +1,6 @@
 """Executable issue #38 scenarios; replace Canvas calls with deterministic results."""
 # Behave decorators are callable; pylint cannot infer their dynamic registration.
-# pylint: disable=not-callable,missing-function-docstring,import-error
+# pylint: disable=not-callable,missing-function-docstring
 
 from unittest.mock import Mock, patch
 

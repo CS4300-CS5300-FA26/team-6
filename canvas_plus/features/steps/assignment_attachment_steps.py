@@ -1,6 +1,6 @@
 """Attachment acceptance steps use real requests/storage and fake Canvas results."""
 # Behave registers decorators dynamically; Django supplies managers at runtime.
-# pylint: disable=not-callable,missing-function-docstring,import-error,no-member
+# pylint: disable=not-callable,missing-function-docstring
 
 import shutil
 import tempfile

@@ -1,5 +1,5 @@
 """Behavior steps for the grade sandbox."""
-# pylint: disable=import-error,missing-function-docstring,not-callable
+# pylint: disable=missing-function-docstring,not-callable
 from unittest.mock import Mock, patch
 
 from behave import given, then, when

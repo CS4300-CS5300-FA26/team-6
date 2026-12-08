@@ -331,8 +331,7 @@ def assignment_list(request):
                 canvas_assignment["effort_estimate_source"] = (
                     local_assignment.effort_estimate_source
                 )
-        # Django supplies model managers dynamically.
-        attachments = Attachment.objects.filter(  # pylint: disable=no-member
+        attachments = Attachment.objects.filter(
             user=request.user,
             assignment__canvas_assignment_id__in=assignments_by_id,
         ).select_related("study_file", "assignment").order_by("study_file__uploaded_at")

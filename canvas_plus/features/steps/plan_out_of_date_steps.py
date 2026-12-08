@@ -1,6 +1,6 @@
 """Behave steps for telling a student their study plan is out of date (issue #53)."""
 # Behave decorators are callable; pylint cannot infer their dynamic registration.
-# pylint: disable=not-callable,import-error,missing-function-docstring
+# pylint: disable=not-callable,missing-function-docstring
 
 from datetime import datetime, timedelta
 from unittest.mock import patch

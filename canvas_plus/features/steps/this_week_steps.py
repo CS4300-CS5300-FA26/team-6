@@ -1,6 +1,6 @@
 """Executable issue #143 scenarios for the This Week panel on the dashboard."""
 # Behave decorators are callable; pylint cannot infer their dynamic registration.
-# pylint: disable=not-callable,missing-function-docstring,import-error
+# pylint: disable=not-callable,missing-function-docstring
 
 import re
 from datetime import datetime, time, timedelta

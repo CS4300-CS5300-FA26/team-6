@@ -5,7 +5,7 @@ https://developerdocs.instructure.com/services/canvas/resources/courses
 https://developerdocs.instructure.com/services/canvas/resources/assignments
 https://developerdocs.instructure.com/services/canvas/resources/submissions
 """
-# pylint: disable=import-error,redefined-outer-name
+# pylint: disable=redefined-outer-name
 import json
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch

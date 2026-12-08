@@ -1,5 +1,4 @@
 """Tests for the availability application."""
-# pylint: disable=no-member
 #imports test framework, date/time, and forms
 from datetime import date, time, timedelta
 from unittest.mock import patch

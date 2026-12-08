@@ -1,5 +1,5 @@
 """Behavior steps for upcoming coursework on the logged-in home page."""
-# pylint: disable=import-error,missing-function-docstring,not-callable,duplicate-code
+# pylint: disable=missing-function-docstring,not-callable,duplicate-code
 
 from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock, patch

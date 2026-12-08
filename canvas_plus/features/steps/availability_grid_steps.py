@@ -1,6 +1,6 @@
 """Behave steps for the weekly availability grid on the Study Plan page."""
 # Behave decorators are callable; pylint cannot infer their dynamic registration.
-# pylint: disable=not-callable,import-error,missing-function-docstring
+# pylint: disable=not-callable,missing-function-docstring
 
 import re
 from datetime import datetime, timedelta

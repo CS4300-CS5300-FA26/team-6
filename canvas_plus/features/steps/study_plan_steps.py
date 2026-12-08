@@ -1,6 +1,6 @@
 """Executable issue #52 scenarios for the study plan on the availability page."""
 # Behave decorators are callable; pylint cannot infer their dynamic registration.
-# pylint: disable=not-callable,missing-function-docstring,import-error
+# pylint: disable=not-callable,missing-function-docstring
 
 import re
 from datetime import datetime, timedelta

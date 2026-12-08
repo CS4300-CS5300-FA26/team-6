@@ -1,6 +1,4 @@
 """Upload contract: student-owned batches are validated and saved atomically."""
-# Django creates managers dynamically; app imports resolve through pytest's pythonpath.
-# pylint: disable=no-member,import-error
 
 from datetime import datetime, timezone
 from importlib import import_module

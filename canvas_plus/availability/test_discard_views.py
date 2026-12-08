@@ -7,7 +7,7 @@ out_of_date_reasons. Now is fixed at noon on Wednesday, November 18, 2020, as in
 plan_out_of_date.feature.
 """
 # Test names say what each test checks, so they carry no docstrings.
-# pylint: disable=missing-function-docstring,no-member,import-error
+# pylint: disable=missing-function-docstring
 
 from datetime import datetime
 from unittest.mock import patch

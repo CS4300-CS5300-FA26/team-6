@@ -8,7 +8,7 @@ from django.contrib.auth import get_user_model
 from django.test import Client
 
 # Django's TestCase is 6 classes deep before the sandbox helpers start
-# pylint: disable=import-error,too-many-ancestors
+# pylint: disable=too-many-ancestors
 from accounts.canvas_client import CanvasAPIError
 from accounts.models import CanvasConnection
 from courses.test_sandbox_adjust import AdjustSandboxTestCase, alerts

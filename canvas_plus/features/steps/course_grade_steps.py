@@ -1,5 +1,5 @@
 """Behavior steps for the current grade on a course page."""
-# pylint: disable=import-error,missing-function-docstring,not-callable
+# pylint: disable=missing-function-docstring,not-callable
 
 from behave import given, then
 from bs4 import BeautifulSoup

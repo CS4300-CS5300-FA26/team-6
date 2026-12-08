@@ -1,5 +1,5 @@
 """Behavior steps for the current course list."""
-# pylint: disable=import-error,missing-function-docstring,not-callable,duplicate-code
+# pylint: disable=missing-function-docstring,not-callable,duplicate-code
 
 from unittest.mock import Mock, patch
 

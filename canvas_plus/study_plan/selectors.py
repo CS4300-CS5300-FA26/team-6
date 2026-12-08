@@ -4,7 +4,7 @@ from datetime import date
 
 from django.utils import timezone
 
-from study_plan.models import StudyPlan, StudySession  # pylint: disable=import-error
+from study_plan.models import StudyPlan, StudySession
 
 INVALID_DAY_MESSAGE = "That day is not a valid date."
 

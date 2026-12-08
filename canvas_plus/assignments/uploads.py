@@ -31,8 +31,7 @@ def validate_batch(user, files):
 
 def check_quota(user, files):
     """Reject a batch that would push the student past their storage or file-count limit."""
-    # Django supplies model managers dynamically.
-    usage = StudyFile.objects.filter(user=user).aggregate(  # pylint: disable=no-member
+    usage = StudyFile.objects.filter(user=user).aggregate(
         total_bytes=Coalesce(Sum("size"), 0),
         file_count=Count("id"),
     )
@@ -83,7 +82,7 @@ def save_attachments(user, canvas_assignment, files):
     except ValidationError:
         raise
     # Production S3 storage raises botocore errors beyond OSError.
-    except Exception:  # pylint: disable=broad-exception-caught
+    except Exception:
         logger.exception("Unable to save attachment batch")
         for storage, name in stored_files:
             try:
@@ -96,8 +95,6 @@ def save_attachments(user, canvas_assignment, files):
 
 def remove_attachment(attachment):
     """Unlink an attachment, deleting its StudyFile if no other link references it."""
-    # Django supplies model managers dynamically.
-    # pylint: disable=no-member
     with transaction.atomic():
         study_file = StudyFile.objects.select_for_update().filter(
             pk=attachment.study_file_id,

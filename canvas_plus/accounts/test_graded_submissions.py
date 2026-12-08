@@ -112,7 +112,7 @@ def test_submissions_from_several_courses_carry_their_course_name():
 def test_no_courses_means_no_requests():
     """Without enrolled courses there is nothing to ask Canvas for."""
     with patch("accounts.canvas_client.requests.get") as get:
-        assert list_graded_submissions("fake-token", [], SINCE) == []  # pylint: disable=use-implicit-booleaness-not-comparison  # Compare to [] on purpose: the contract is an empty list
+        assert list_graded_submissions("fake-token", [], SINCE) == []
     get.assert_not_called()
 
 
@@ -135,7 +135,7 @@ def test_submissions_with_no_published_grade_are_skipped(overrides):
     """Excused, unposted, or ungraded work is not a published score."""
     with patch("accounts.canvas_client.requests.get",
                return_value=response([submission(**overrides)])):
-        assert list_graded_submissions("fake-token", [COURSE], SINCE) == []  # pylint: disable=use-implicit-booleaness-not-comparison  # Compare to [] on purpose: the contract is an empty list
+        assert list_graded_submissions("fake-token", [COURSE], SINCE) == []
 
 
 @pytest.mark.unit

@@ -1,7 +1,7 @@
 """Steps for the non-disclosing account registration journey."""
 # Behave dynamically invokes decorated steps; pylint cannot infer its decorators
 # or the runtime attributes Behave adds to context. Step sentences serve as docs.
-# pylint: disable=not-callable,missing-function-docstring,no-member
+# pylint: disable=not-callable,missing-function-docstring
 import html
 import re
 

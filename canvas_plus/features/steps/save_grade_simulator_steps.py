@@ -1,5 +1,5 @@
 """Behavior steps for saving my Grade Simulator setup."""
-# pylint: disable=import-error,missing-function-docstring,not-callable
+# pylint: disable=missing-function-docstring,not-callable
 from copy import deepcopy
 
 from behave import given, then, when

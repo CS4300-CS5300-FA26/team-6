@@ -3,7 +3,6 @@
 Assignment.description is an HTML fragment:
 https://developerdocs.instructure.com/services/canvas/resources/assignments
 """
-# pylint: disable=import-error
 import json
 from unittest.mock import patch
 
