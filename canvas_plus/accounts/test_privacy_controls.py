@@ -308,6 +308,9 @@ class AccountDeletionTests(_PrivacyControlTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertTrue(get_user_model().objects.filter(pk=self.user.pk).exists())
         self.assertTrue(default_storage.exists(stored_name))
+        logged = "\n".join(AccessAttempt.objects.values_list("post_data", flat=True))
+        self.assertIn("password=", logged)
+        self.assertNotIn("not-my-password", logged)
 
     def test_deletion_requires_confirmation_checkbox(self):
         """The correct password alone is not enough without ticking the confirmation."""
