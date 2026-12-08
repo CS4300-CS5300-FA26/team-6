@@ -548,7 +548,7 @@ Joshua Douglas used Claude Code to plan the fix from the pentest report's recomm
 
 #### Concurrent calendar rotation and grid saves (issue 184)
 
-Joshua Douglas used Claude Code (Claude Opus 5.5) to follow the pentest report's recommendation for finding I8 and investigate before changing anything: it reproduced both writes against PostgreSQL, found calendar rotation was already safe and the weekly grid save could keep both of two overlapping saves, then wrote the PostgreSQL regression tests (seen failing first), the user-row lock fix, and the docs. Gemini 4 Neon (via Antigravity) reviewed the branch against the issue and the report, and Claude Code checked its edits and re-ran pytest, Behave, and pylint with the CI settings.
+Joshua Douglas used Claude Code (Claude Opus 5.5) to follow the pentest report's recommendation for finding I8 and investigate before changing anything: it reproduced both writes against PostgreSQL, found calendar rotation was already safe and the weekly grid save could keep both of two overlapping saves, then wrote the PostgreSQL regression tests (seen failing first), the user-row lock fix, and the docs. Gemini 4 Neon (via Antigravity) reviewed the branch against the issue and the report, made the concurrency tests safer to tear down, and added tests for an empty day, parallel grid POSTs, and different students not blocking each other. Claude Code checked those edits, confirmed the grid tests fail with the lock removed, and re-ran pytest, Behave, and pylint with the CI settings.
 
 ### Administrative Access Security
 
