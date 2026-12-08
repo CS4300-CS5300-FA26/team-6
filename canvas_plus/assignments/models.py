@@ -6,6 +6,7 @@ from pathlib import Path
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.utils import timezone
 
 
 class Assignment(models.Model):
@@ -154,3 +155,21 @@ class Attachment(models.Model):
     def __str__(self):
         """returns the linked file and assignment"""
         return f"{self.study_file} on {self.assignment}"
+
+
+class EffortEstimateAICall(models.Model):
+    """One recorded automatic effort-estimation AI call per user."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="effort_estimate_ai_calls",
+    )
+    created_at = models.DateTimeField(default=timezone.now, editable=False)
+
+    class Meta:  # pylint: disable=too-few-public-methods
+        """Use the call timestamp for efficient rolling-window queries."""
+
+        indexes = [
+            models.Index(fields=["user", "created_at"]),
+        ]
