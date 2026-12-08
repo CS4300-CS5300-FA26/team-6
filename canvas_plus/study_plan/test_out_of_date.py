@@ -22,8 +22,7 @@ The rules these tests pin:
 Now is noon on Wednesday, November 18, 2020 in the project's time zone, the same
 as plan_out_of_date.feature.
 """
-# Test names say what each test checks, so they carry no docstrings.
-# pylint: disable=missing-function-docstring
+# pylint: disable=missing-function-docstring  # test names say what each test checks
 
 from datetime import date, datetime, time, timedelta
 from itertools import count

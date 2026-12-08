@@ -12,7 +12,8 @@ from django.db import migrations, models
 from assignments.models import study_file_upload_to
 
 
-def require_empty_assignments_table(apps, schema_editor):  # pylint: disable=unused-argument
+# pylint: disable-next=unused-argument  # RunPython always passes (apps, schema_editor)
+def require_empty_assignments_table(apps, schema_editor):
     """Refuse to migrate historical Assignment rows instead of guessing owners."""
     assignment = apps.get_model("assignments", "Assignment")
     legacy_count = assignment.objects.using(schema_editor.connection.alias).count()
@@ -25,7 +26,8 @@ def require_empty_assignments_table(apps, schema_editor):  # pylint: disable=unu
         )
 
 
-def noop_reverse(apps, schema_editor):  # pylint: disable=unused-argument
+# pylint: disable-next=unused-argument  # RunPython always passes (apps, schema_editor)
+def noop_reverse(apps, schema_editor):
     """Reversing this migration must not rewrite assignment data."""
 
 

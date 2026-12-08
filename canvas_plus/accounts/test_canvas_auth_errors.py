@@ -61,8 +61,7 @@ def saved_student_fixture(client, django_user_model, settings, monkeypatch):
     connection = CanvasConnection(user=user, canvas_url=settings.CANVAS_BASE_URL)
     connection.set_token(TOKEN)
     connection.save()
-    # Django supplies a datetime value for this model field after saving.
-    # pylint: disable-next=no-member
+    # pylint: disable-next=no-member  # pylint sees DateTimeField; a saved row holds a datetime
     cache.set(f"canvas-courses:{connection.pk}:{connection.updated_at.timestamp()}", [COURSE])
     yield client, connection
     cache.clear()

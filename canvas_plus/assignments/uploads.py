@@ -51,8 +51,6 @@ def save_attachments(user, canvas_assignment, files):
     Raises ValidationError, with nothing saved, if the batch would exceed the
     student's quota once concurrent uploads have committed.
     """
-    # Django supplies model managers and bound file methods dynamically.
-    # pylint: disable=no-member
     stored_files = []
     try:
         with transaction.atomic():
@@ -73,6 +71,7 @@ def save_attachments(user, canvas_assignment, files):
                 study_file = StudyFile(
                     user=user, original_name=content.name[:255], size=content.size,
                 )
+                # pylint: disable-next=no-member  # pylint sees FileField, not the bound FieldFile
                 study_file.file.save(content.name, content, save=False)
                 stored_files.append((study_file.file.storage, study_file.file.name))
                 study_file.save()
@@ -88,7 +87,7 @@ def save_attachments(user, canvas_assignment, files):
             try:
                 storage.delete(name)
             # Cleanup must preserve the original failure and try every stored file.
-            except Exception:  # pylint: disable=broad-exception-caught
+            except Exception:  # pylint: disable=broad-exception-caught  # S3 errors are not OSError
                 logger.exception("Unable to remove stored file from failed attachment batch")
         raise
 

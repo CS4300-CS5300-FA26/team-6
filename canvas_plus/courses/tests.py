@@ -408,8 +408,7 @@ class CourseHubTests(ConnectedStudentTestCase):
         """The shared course key survives 59:59, then expires after the one-hour TTL."""
         cache.clear()
         self.addCleanup(cache.clear)
-        # Django resolves this model field to a datetime on saved instances.
-        # pylint: disable-next=no-member
+        # pylint: disable-next=no-member  # pylint sees DateTimeField; a saved row holds a datetime
         key = f"canvas-courses:{self.connection.pk}:{self.connection.updated_at.timestamp()}"
         clock = hub_cache_clock(self.addCleanup)
         first = self.client.get(reverse("course_list"))
@@ -430,8 +429,7 @@ class CourseHubTests(ConnectedStudentTestCase):
         """A course list cached under the assignments-page key prevents a Canvas courses call."""
         cache.clear()
         self.addCleanup(cache.clear)
-        # Django resolves this model field to a datetime on saved instances.
-        # pylint: disable-next=no-member
+        # pylint: disable-next=no-member  # pylint sees DateTimeField; a saved row holds a datetime
         key = f"canvas-courses:{self.connection.pk}:{self.connection.updated_at.timestamp()}"
         cache.set(key, self.active_courses, 3600)
 

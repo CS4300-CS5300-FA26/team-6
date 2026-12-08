@@ -1,7 +1,6 @@
 """Tests for the Canvas-backed assignments page."""
 
-# Independent request test classes deliberately repeat connection setup.
-# pylint: disable=duplicate-code
+# pylint: disable=duplicate-code  # each request test class repeats its own Canvas setup
 
 from datetime import timedelta, timezone as datetime_timezone
 from unittest.mock import ANY, patch
