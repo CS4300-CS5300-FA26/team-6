@@ -9,8 +9,10 @@ from pathlib import Path
 import pytest
 
 PROJECT = Path(__file__).resolve().parents[1]
-SUPPRESSION = re.compile(r"#\s*pylint:\s*disable(?:-next)?=")
-WITH_REASON = re.compile(r"#\s*pylint:\s*disable(?:-next)?=[\w,-]+\s+#\s*\S")
+SUPPRESSION = re.compile(r"#\s*pylint:\s*disable(?:-(?:next|line))?\s*=")
+WITH_REASON = re.compile(
+    r"#\s*pylint:\s*disable(?:-(?:next|line))?\s*=\s*[\w-]+(?:\s*,\s*[\w-]+)*\s+#\s*\S"
+)
 
 
 def suppressions_without_reason(root):
@@ -32,9 +34,19 @@ def test_every_project_suppression_has_a_reason():
 
 @pytest.mark.unit
 def test_scan_flags_a_suppression_without_a_reason(tmp_path):
-    """A bare disable is reported; one with a trailing reason is not."""
+    """Bare disables are reported; ones with a trailing reason are not."""
     pragma = "# pylint" + ": disable"  # split so this file's own scan skips it
     (tmp_path / "bare.py").write_text(f"x = 1  {pragma}=invalid-name\n")
     (tmp_path / "next.py").write_text(f"{pragma}-next=invalid-name\nx = 1\n")
-    (tmp_path / "ok.py").write_text(f"x = 1  {pragma}=invalid-name  # Django name\n")
-    assert suppressions_without_reason(tmp_path) == ["bare.py:1", "next.py:1"]
+    (tmp_path / "line.py").write_text(f"x = 1  {pragma}-line=invalid-name\n")
+    (tmp_path / "empty_reason.py").write_text(f"x = 1  {pragma}=invalid-name  #   \n")
+    (tmp_path / "ok.py").write_text(
+        f"x = 1  {pragma}=invalid-name  # Django name\n"
+        f"y = 2  {pragma}=invalid-name, no-member  # spaced list\n"
+    )
+    assert suppressions_without_reason(tmp_path) == [
+        "bare.py:1",
+        "empty_reason.py:1",
+        "line.py:1",
+        "next.py:1",
+    ]

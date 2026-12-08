@@ -12,7 +12,6 @@ from django.db import migrations, models
 from assignments.models import study_file_upload_to
 
 
-# pylint: disable-next=unused-argument  # RunPython always passes (apps, schema_editor)
 def require_empty_assignments_table(apps, schema_editor):
     """Refuse to migrate historical Assignment rows instead of guessing owners."""
     assignment = apps.get_model("assignments", "Assignment")
@@ -26,11 +25,6 @@ def require_empty_assignments_table(apps, schema_editor):
         )
 
 
-# pylint: disable-next=unused-argument  # RunPython always passes (apps, schema_editor)
-def noop_reverse(apps, schema_editor):
-    """Reversing this migration must not rewrite assignment data."""
-
-
 class Migration(migrations.Migration):
     """User-owned assignments, study files, and attachments for issue #42."""
 
@@ -40,7 +34,11 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.RunPython(require_empty_assignments_table, noop_reverse),
+        # Reversing this migration must not rewrite assignment data.
+        migrations.RunPython(
+            require_empty_assignments_table,
+            reverse_code=migrations.RunPython.noop,
+        ),
         migrations.AlterField(
             model_name="assignment",
             name="due_date",

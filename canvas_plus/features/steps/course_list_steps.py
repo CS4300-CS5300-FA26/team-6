@@ -1,7 +1,7 @@
 """Behavior steps for the current course list."""
 # pylint: disable=not-callable  # behave sets given/when/then at import; pylint sees placeholders
 # pylint: disable=missing-function-docstring  # each step's decorator sentence documents it
-# pylint: disable=duplicate-code  # fixture data repeats the unit tests so steps stay standalone
+# pylint: disable=duplicate-code  # course fixtures and Canvas setup repeat tests and other steps
 
 from unittest.mock import Mock, patch
 

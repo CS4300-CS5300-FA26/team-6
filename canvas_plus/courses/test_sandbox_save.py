@@ -1,4 +1,5 @@
 """Integration tests for saving my Grade Simulator setup."""
+# pylint: disable=too-many-ancestors  # Django's TestCase is 6 classes deep on its own
 from copy import deepcopy
 from unittest.mock import patch
 
@@ -7,7 +8,6 @@ from bs4 import BeautifulSoup
 from django.contrib.auth import get_user_model
 from django.test import Client
 
-# pylint: disable=too-many-ancestors  # Django's TestCase is 6 classes deep on its own
 from accounts.canvas_client import CanvasAPIError
 from accounts.models import CanvasConnection
 from courses.test_sandbox_adjust import AdjustSandboxTestCase, alerts

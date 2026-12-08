@@ -1,10 +1,10 @@
 """Integration tests for setting up my categories in the grade sandbox."""
+# pylint: disable=too-many-ancestors  # Django's TestCase is 6 classes deep on its own
 from unittest.mock import patch
 
 import pytest
 from bs4 import BeautifulSoup
 
-# pylint: disable=too-many-ancestors  # Django's TestCase is 6 classes deep on its own
 from courses.test_sandbox_adjust import NAME_PROBLEM, AdjustSandboxTestCase, alerts
 from courses.test_sandbox_views import CANVAS_GRADE, GROUPS
 from courses.tests import CURRENT_COURSE

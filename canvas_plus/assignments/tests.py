@@ -1,7 +1,5 @@
 """Tests for the Canvas-backed assignments page."""
 
-# pylint: disable=duplicate-code  # each request test class repeats its own Canvas setup
-
 from datetime import timedelta, timezone as datetime_timezone
 from unittest.mock import ANY, patch
 
@@ -13,7 +11,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from accounts.canvas_client import CanvasAPIError, CanvasAuthenticationError
-from assignments.test_helpers import configure_canvas_user
+from assignments.test_helpers import configure_canvas_user, sample_canvas_assignment
 
 
 @pytest.mark.integration
@@ -42,15 +40,7 @@ class CanvasAssignmentsPageTests(TestCase):
             2026, 10, 22, 18, 30, tzinfo=datetime_timezone.utc
         )
         courses = [{"id": 42, "name": "CS 4300"}]
-        assignments = [{
-            "id": 101,
-            "course_id": 42,
-            "title": "Canvas Project 1",
-            "course_name": "CS 4300",
-            "canvas_assignment_id": 101, "canvas_course_id": 42,
-            "due_date": due_date,
-            "submitted": False,
-        }]
+        assignments = [sample_canvas_assignment(due_date)]
         list_courses_mock.return_value = courses
         list_upcoming_assignments_mock.return_value = assignments
 
