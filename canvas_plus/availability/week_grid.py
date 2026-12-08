@@ -13,6 +13,7 @@ import re
 from collections import defaultdict
 from datetime import date, time, timedelta
 
+from django.contrib.auth import get_user_model
 from django.db import transaction
 
 from .models import Availability
@@ -144,6 +145,10 @@ def save_week(user, today, values):
     Blocks that are malformed, outside grid hours, before today, or outside this
     week are ignored. On each day from today to Sunday, the whole hours the grid
     showed are replaced by the submitted ones and everything else is kept.
+
+    Overlapping saves for one student run one at a time: the later save waits for
+    the earlier to commit, then applies its whole submission to what that left
+    (last write wins). Without the lock, PostgreSQL could keep both saves' rows.
     """
     editable = [day for day in week_of(today) if day >= today]
     submitted = defaultdict(list)  # only editable days are read below, so others are ignored
@@ -153,6 +158,7 @@ def save_week(user, today, values):
             submitted[block[0]].append(hour_span(block[1]))
 
     with transaction.atomic():
+        get_user_model().objects.select_for_update().get(pk=user.pk)
         by_day = periods_by_day(user, editable)
         for day in editable:
             current = sorted(by_day[day])
