@@ -13,9 +13,29 @@ class RegistrationForm(UserCreationForm):  # pylint: disable=too-many-ancestors
         model = get_user_model()
         fields = ("username",)
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, challenge_prompt=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.username_taken = False
+        if challenge_prompt:
+            self.add_challenge_field(challenge_prompt)
+
+    def add_challenge_field(self, prompt):
+        """Attach the server-issued arithmetic challenge field to this form."""
+        self.fields["challenge_answer"] = forms.CharField(
+            label=prompt,
+            required=True,
+            widget=forms.TextInput(attrs={"autocomplete": "off"}),
+        )
+
+    def fail_challenge(self, prompt, message):
+        """Attach a fresh challenge and record an error on the challenge field only."""
+        self.add_challenge_field(prompt)
+        errors = self.errors
+        errors["challenge_answer"] = self.error_class(
+            [message],
+            renderer=self.renderer,
+            field_id=self["challenge_answer"].auto_id,
+        )
 
     def clean_username(self):
         """Record case-insensitive duplicates without surfacing an existence error."""
