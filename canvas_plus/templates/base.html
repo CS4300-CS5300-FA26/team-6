@@ -7,6 +7,7 @@
     <title>{% block title %}Canvas+{% endblock %}</title>
     {% load static %}
     <link rel="stylesheet" href="{% static 'css/shared.css' %}">
+    {% block extra_head %}{% endblock %}
 </head>
 <body{% block body_class %}{% endblock %}>
     {% block navigation %}

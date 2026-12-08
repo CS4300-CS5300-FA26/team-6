@@ -178,10 +178,12 @@ class CoursePageTests(ConnectedStudentTestCase):
         policy = response.headers["Content-Security-Policy"]
         self.assertIn("default-src 'self'", policy)
         self.assertNotIn("unsafe-inline", policy)
+        self.assertNotIn("unsafe-eval", policy)
         self.assertNotIn("script-src", policy)
         scripts = BeautifulSoup(response.content, "html.parser").find_all("script")
         self.assertTrue(scripts)
         self.assertTrue(all(script.get("src") for script in scripts))
+        self.assertTrue(any(script["src"].endswith("js/file_viewer.js") for script in scripts))
 
     @patch("courses.views.get_course_syllabus", return_value=(
         '<p>Policy <img src="https://tracker.example/pixel.png" alt="Remote">'

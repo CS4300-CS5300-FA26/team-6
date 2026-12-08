@@ -8,6 +8,8 @@ import sys
 from pathlib import Path
 
 import pytest
+from django.conf import settings
+from django.test import override_settings
 from django.urls import reverse
 
 DJANGO_ROOT = Path(__file__).resolve().parents[1]
@@ -16,6 +18,16 @@ DJANGO_ROOT = Path(__file__).resolve().parents[1]
 INLINE_SCRIPT = re.compile(r"<script(?![^>]*\bsrc=)[^>]*>", re.IGNORECASE)
 EVENT_HANDLER = re.compile(r"<[^>]*\son[a-z]+\s*=", re.IGNORECASE)
 INLINE_STYLE = re.compile(r"<style\b|\sstyle\s*=", re.IGNORECASE)
+# htmx attributes that evaluate JS via Function()/eval() and break without 'unsafe-eval'.
+HTMX_EVAL = re.compile(
+    r"""<[^>]*\s(?:data-)?hx-(?:on[:\-]|vars\s*=|vals\s*=\s*["']\s*(?:js|javascript):)""",
+    re.IGNORECASE,
+)
+HTMX_TRIGGER = re.compile(
+    r"""\b(?:data-)?hx-trigger\s*=\s*(?:"([^"]*)"|'([^']*)')""",
+    re.IGNORECASE,
+)
+HTMX_EVENT_FILTER = re.compile(r"(?:^|,)\s*(?:every\s+[^\s,\[]+\s*|[^\s,\[]+)\[")
 
 
 def _directives(header):
@@ -31,6 +43,7 @@ def _project_templates():
     ]
 
 
+@pytest.mark.integration
 @pytest.mark.django_db
 def test_pages_send_a_policy_that_only_runs_our_own_scripts(client):
     """Given any page, the browser is told to run only scripts and styles served by Canvas+."""
@@ -50,13 +63,39 @@ def test_pages_send_a_policy_that_only_runs_our_own_scripts(client):
     assert "Content-Security-Policy-Report-Only" not in response.headers
 
 
+@pytest.mark.integration
+@pytest.mark.django_db
+def test_report_only_mode_sends_only_the_report_only_header(client):
+    """In report-only rollout mode, responses emit the report-only header instead of enforcing."""
+    with override_settings(
+        SECURE_CSP={},
+        SECURE_CSP_REPORT_ONLY=settings.CONTENT_SECURITY_POLICY,
+    ):
+        response = client.get(reverse("login"))
+
+    assert "Content-Security-Policy" not in response.headers
+    policy = _directives(response.headers["Content-Security-Policy-Report-Only"])
+    assert policy["default-src"] == ["'self'"]
+    assert policy["object-src"] == ["'none'"]
+    assert policy["base-uri"] == ["'none'"]
+    assert policy["form-action"] == ["'self'"]
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize("template", _project_templates(), ids=lambda path: path.name)
 def test_templates_have_no_inline_script_handlers_or_styles(template):
-    """Inline code would be blocked by the policy, so every template must use static files."""
+    """Inline code or htmx eval would be blocked by the policy, so templates must avoid them."""
     source = template.read_text(encoding="utf-8")
     assert not INLINE_SCRIPT.search(source), "move inline <script> into a static .js file"
     assert not EVENT_HANDLER.search(source), "attach event handlers from a static .js file"
     assert not INLINE_STYLE.search(source), "move inline styles into a static .css file"
+    assert not HTMX_EVAL.search(source), "avoid htmx attributes that require 'unsafe-eval'"
+    for match in HTMX_TRIGGER.finditer(source):
+        trigger = match.group(1) if match.group(1) is not None else match.group(2)
+        assert not HTMX_EVENT_FILTER.search(trigger), (
+            "hx-trigger [...] event filters require 'unsafe-eval'; "
+            "use target:<selector> or static JS"
+        )
 
 
 def _csp_settings(extra_env):

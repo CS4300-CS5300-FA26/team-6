@@ -34,11 +34,11 @@ Django's debug error pages opt out of the policy themselves, so local
 - Put CSS in `canvas_plus/static/css/`. No `<style>` blocks or `style=` attributes.
   Setting `element.style` from a static script is fine.
 - `canvas_plus/test_content_security_policy.py` scans every project template and
-  fails if any of the above sneaks back in.
-- The Grade Simulator turns off htmx's injected indicator styles with
-  `<meta name="htmx-config">`, since the policy would block them. Nothing uses
-  `hx-indicator`, `hx-on`, or `js:` values; those would need `'unsafe-eval'` or
-  their own static script.
+  fails if any inline scripts, handlers, styles, or htmx eval attributes sneak back in.
+- The Grade Simulator turns off htmx's injected indicator styles and `eval`/`Function`
+  support with `<meta name="htmx-config">` in `<head>`. Avoid `hx-indicator`,
+  `hx-on`, `hx-vars`, `js:` values, and `hx-trigger` `[...]` event filters (use
+  `target:<selector>` or a static script instead); those would need `'unsafe-eval'`.
 
 ## Report-only rollout
 

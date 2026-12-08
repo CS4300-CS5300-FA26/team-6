@@ -25,7 +25,7 @@
   {# The buttons and Max boxes below post with htmx too. For a POST, htmx sends every field of #}
   {# the closest form (each slider, Max box, Add box, and the CSRF token) plus the clicked #}
   {# button's name and value, so a click carries my current scores along with its action. #}
-  <form id="sandbox-form" hx-post="{% url 'grade_sandbox' course.id %}" hx-trigger="input[target.type=='range'] delay:150ms"
+  <form id="sandbox-form" hx-post="{% url 'grade_sandbox' course.id %}" hx-trigger="input target:input[type=range] delay:150ms"
         hx-target="#sandbox-grade" hx-swap="outerHTML" hx-sync="this:queue all">
     {% csrf_token %}
     {# Inside the form, so the click carries the CSRF token like every other button; the #}

@@ -231,6 +231,7 @@ def step_script_removed(context):
 def step_csp_blocks_inline_script(context):
     policy = context.response.headers["Content-Security-Policy"]
     assert "default-src 'self'" in policy
+    assert "script-src" not in policy
     assert "unsafe-inline" not in policy and "unsafe-eval" not in policy
     scripts = BeautifulSoup(page(context), "html.parser").find_all("script")
     assert scripts and all(script.get("src") for script in scripts)
