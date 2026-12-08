@@ -178,7 +178,9 @@ def settings_view(request):
 @login_required
 def password_change_view(request):
     """Change the password, keep this session, and sign out every other session."""
-    form = AccountPasswordChangeForm(request, request.POST or None)
+    form = AccountPasswordChangeForm(
+        request, request.POST if request.method == "POST" else None
+    )
     if request.method == "POST" and form.is_valid():
         user = form.save()
         # The new password hash invalidates other sessions; keep this one signed in.
@@ -194,8 +196,11 @@ def disconnect_canvas_view(request):
     """Confirm on GET; on POST delete the saved connection and its encrypted token."""
     connection = CanvasConnection.objects.filter(user=request.user)
     if request.method == "POST":
-        connection.delete()
-        messages.success(request, "Canvas disconnected. Your saved token was deleted.")
+        deleted, _ = connection.delete()
+        if deleted:
+            messages.success(request, "Canvas disconnected. Your saved token was deleted.")
+        else:
+            messages.info(request, "No Canvas connection was saved.")
         return redirect("settings")
     return render(
         request, "accounts/disconnect_canvas.html", {"canvas_saved": connection.exists()}
@@ -207,7 +212,9 @@ def disconnect_canvas_view(request):
 @login_required
 def delete_account_view(request):
     """Confirm with the current password, then delete the account and everything it owns."""
-    form = DeleteAccountForm(request, request.POST or None)
+    form = DeleteAccountForm(
+        request, request.POST if request.method == "POST" else None
+    )
     if request.method == "POST" and form.is_valid():
         user = request.user
         with transaction.atomic():

@@ -3,6 +3,7 @@ from django import forms
 from django.contrib.auth import authenticate, get_user_model
 from django.contrib.auth.forms import PasswordChangeForm, UserCreationForm
 from django.core.exceptions import ValidationError
+from django.views.decorators.debug import sensitive_variables
 
 
 class RegistrationForm(UserCreationForm):  # pylint: disable=too-many-ancestors
@@ -75,6 +76,7 @@ CURRENT_PASSWORD_ERROR = (
 )
 
 
+@sensitive_variables("password")
 def confirm_current_password(request, password):
     """Check the signed-in student's password through the login rate limiter."""
     user = authenticate(request, username=request.user.get_username(), password=password)
