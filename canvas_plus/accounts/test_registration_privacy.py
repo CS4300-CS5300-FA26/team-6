@@ -1,15 +1,17 @@
 """Tests for non-disclosing registration feedback and registration throttling."""
+from datetime import timedelta
 import html
 import re
 from unittest.mock import patch
 
 import pytest
-from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.core.cache import cache
 from django.db import IntegrityError, transaction
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
+
+from accounts.models import RegistrationAttempt
 
 User = get_user_model()
 
@@ -143,18 +145,11 @@ class RegistrationPrivacyTests(TestCase):
 
 @pytest.mark.integration
 @override_settings(
-    CACHES=settings.LOCMEM_CACHE,
     REGISTRATION_ATTEMPT_LIMIT=3,
     REGISTRATION_ATTEMPT_WINDOW_SECONDS=60,
 )
 class RegistrationThrottleTests(TestCase):
     """Repeated registration POSTs from one IP are throttled at the configured limit."""
-
-    def setUp(self):
-        cache.clear()
-
-    def tearDown(self):
-        cache.clear()
 
     def _register(self, username, ip_address="198.51.100.10"):
         return self.client.post(
@@ -199,6 +194,43 @@ class RegistrationThrottleTests(TestCase):
         post_response = self._register("after_gets", ip_address="198.51.100.30")
         self.assertRedirects(post_response, reverse("login"))
 
+    def test_attempts_outside_rolling_window_are_not_counted(self):
+        """Attempts older than the rolling window do not block new registrations."""
+        ip_address = "198.51.100.31"
+        base_time = timezone.now()
+
+        with patch("django.utils.timezone.now", return_value=base_time):
+            for index in range(3):
+                response = self._register(f"old_user{index}", ip_address=ip_address)
+                self.assertRedirects(response, reverse("login"))
+            blocked = self._register("blocked_in_window", ip_address=ip_address)
+            self.assertEqual(blocked.status_code, 429)
+
+        after_window = base_time + timedelta(seconds=61)
+        with patch("django.utils.timezone.now", return_value=after_window):
+            response = self._register("fresh_after_window", ip_address=ip_address)
+            self.assertRedirects(response, reverse("login"))
+            self.assertTrue(User.objects.filter(username="fresh_after_window").exists())
+
+    def test_expired_attempt_rows_are_pruned_when_recording_new_attempt(self):
+        """Recording a new attempt deletes persisted rows older than the window."""
+        base_time = timezone.now()
+        with patch("django.utils.timezone.now", return_value=base_time):
+            self._register("stale_ip_user", ip_address="198.51.100.32")
+
+        self.assertEqual(RegistrationAttempt.objects.count(), 1)
+
+        after_window = base_time + timedelta(seconds=61)
+        with patch("django.utils.timezone.now", return_value=after_window):
+            self._register("new_ip_user", ip_address="198.51.100.33")
+
+        self.assertFalse(
+            RegistrationAttempt.objects.filter(ip_address="198.51.100.32").exists()
+        )
+        self.assertEqual(
+            RegistrationAttempt.objects.filter(ip_address="198.51.100.33").count(), 1
+        )
+
 
 def _solve_challenge(response):
     """Extract and solve the arithmetic challenge from a rendered registration form."""
@@ -211,7 +243,6 @@ def _solve_challenge(response):
 
 @pytest.mark.integration
 @override_settings(
-    CACHES=settings.LOCMEM_CACHE,
     REGISTRATION_CHALLENGE_AFTER=2,
     REGISTRATION_ATTEMPT_LIMIT=10,
     REGISTRATION_ATTEMPT_WINDOW_SECONDS=60,
@@ -220,13 +251,9 @@ class RegistrationChallengeTests(TestCase):
     """Repeated registration POSTs require a server-side challenge before the hard limit."""
 
     def setUp(self):
-        cache.clear()
         self.existing_user = User.objects.create_user(
             username="Alice", password=VALID_PASSWORD
         )
-
-    def tearDown(self):
-        cache.clear()
 
     def _register(
         self,

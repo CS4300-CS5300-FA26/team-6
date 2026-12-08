@@ -112,8 +112,6 @@ AXES_RESET_COOL_OFF_ON_FAILURE_DURING_LOCKOUT = True
 AXES_RESET_ON_SUCCESS = False
 
 # Registration attempt throttle (per client IP).
-# ponytail: Django's default LocMemCache is per-process; upgrade to a shared
-# cache backend (e.g. Redis) if deploying with multiple web workers.
 REGISTRATION_ATTEMPT_LIMIT = env.int("REGISTRATION_ATTEMPT_LIMIT", default=5)
 REGISTRATION_ATTEMPT_WINDOW_SECONDS = env.int(
     "REGISTRATION_ATTEMPT_WINDOW_SECONDS", default=900
