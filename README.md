@@ -546,6 +546,10 @@ Joshua Douglas used Claude Code (Claude Opus 5.5) as the orchestrator and Gemini
 
 Joshua Douglas used Claude Code to plan the fix from the pentest report's recommendation for finding F3 and to review the result. Gemini 4 Neon (via Antigravity) drafted the code, the pytest and Behave tests, and the documentation updates. Claude Code tightened the cleanup command's test checks and flip-checked the tests by breaking the stored-file delete, the storage limit, and the cleanup age check on purpose; each break was caught. Claude Code ran pytest, Behave, and pylint with the CI settings before the PR was opened. After review on the PR, Claude Code wrote a failing test for simultaneous uploads getting past the quota and fixed it by re-checking the quota under a lock on the student's row.
 
+#### Concurrent calendar rotation and grid saves (issue 184)
+
+Joshua Douglas used Claude Code (Claude Opus 5.5) to follow the pentest report's recommendation for finding I8 and investigate before changing anything: it reproduced both writes against PostgreSQL, found calendar rotation was already safe and the weekly grid save could keep both of two overlapping saves, then wrote the PostgreSQL regression tests (seen failing first), the user-row lock fix, and the docs. Gemini 4 Neon (via Antigravity) reviewed the branch against the issue and the report, and Claude Code checked its edits and re-ran pytest, Behave, and pylint with the CI settings.
+
 ### Administrative Access Security
 
 Django administrative endpoints are restricted to authorized
