@@ -12,6 +12,7 @@ from accounts.canvas_client import (
 )
 from accounts.models import CanvasConnection
 from assignments.views import load_canvas_context
+from courses.models import CourseContent
 
 
 @pytest.mark.django_db
@@ -261,3 +262,59 @@ def test_content_index_skipped_without_sync(settings):
 
     # Normal Canvas loading should remain available.
     assert context["assignments_unavailable"] is False
+
+@pytest.mark.django_db
+def test_failed_course_retrieval_preserves_indexed_content(settings):
+    """Failed course retrieval must not trigger content deletion."""
+
+    settings.CANVAS_BASE_URL = "https://canvas.example.edu"
+
+    # Create a student with a valid Canvas connection.
+    user = get_user_model().objects.create_user(
+        username="failed-course-retrieval-student",
+    )
+
+    CanvasConnection.objects.create(
+        user=user,
+        canvas_url="https://canvas.example.edu",
+        is_valid=True,
+    )
+
+    # Create previously indexed course content.
+    content = CourseContent.objects.create(
+        user=user,
+        canvas_course_id=42,
+        canvas_content_id=101,
+        course="CS 4300",
+        content_type="module",
+        title="Existing Module",
+        canvas_url="https://canvas.example.edu/courses/42/modules",
+    )
+
+    # Simulate a failed request for the student's active courses.
+    with (
+        patch(
+            "accounts.models.CanvasConnection.get_token",
+            return_value="test-token",
+        ),
+        patch(
+            "assignments.views.cached_courses",
+            side_effect=CanvasAPIError("Course retrieval failed"),
+        ),
+        patch(
+            "assignments.views.index_canvas_course_content_if_needed",
+        ) as mock_content_index,
+    ):
+        context = load_canvas_context(
+            user,
+            sync_all_assignments=True,
+        )
+
+    # Failed course retrieval must prevent content indexing.
+    mock_content_index.assert_not_called()
+
+    # Previously indexed content must remain intact.
+    assert CourseContent.objects.filter(pk=content.pk).exists()
+
+    # Verify the existing application error handling.
+    assert context["assignments_unavailable"] is True

@@ -219,6 +219,22 @@ def index_canvas_course_content(
             announcements=announcements,
             base_url=base_url,
         )
+    # Identify all courses currently returned by Canvas.
+    active_course_ids = {course["id"] for course in courses}
+
+    # Restrict cleanup to the current student's indexed content.
+    inactive_content = CourseContent.objects.filter(user=user)
+
+    # Preserve content belonging to active courses.
+    if active_course_ids:
+        inactive_content = inactive_content.exclude(
+            canvas_course_id__in=active_course_ids,
+        )
+
+    # Remove indexed content from courses no longer active.
+    # This runs only after all course indexing operations succeed.
+    inactive_content.delete()
+
 @sensitive_variables("token")
 def index_canvas_course_content_if_needed(
     user,

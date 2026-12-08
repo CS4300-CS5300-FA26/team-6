@@ -757,3 +757,309 @@ def test_sync_preserves_returned_course_content():
 
     assert content.canvas_content_id == 101
     assert content.title == "Active Module Updated"
+
+@pytest.mark.django_db
+def test_index_removes_inactive_course_content():
+    """Content from courses no longer active should be removed."""
+
+    # Create the student who owns the indexed content.
+    user = get_user_model().objects.create_user(
+        username="inactive-course-student",
+    )
+
+    # Create content belonging to an active and an inactive course.
+    for course_id in [42, 43]:
+        CourseContent.objects.create(
+            user=user,
+            canvas_course_id=course_id,
+            canvas_content_id=101,
+            course=f"Course {course_id}",
+            content_type="module",
+            title="Week Five",
+            canvas_url=(
+                f"https://canvas.example.edu/courses/{course_id}/modules"
+            ),
+        )
+
+    # Canvas now reports only course 42 as active.
+    courses = [{"id": 42, "name": "Course 42"}]
+
+    # Simulate successful content retrieval for the active course.
+    with (
+        patch(
+            "courses.sync.canvas_base_url",
+            return_value="https://canvas.example.edu",
+        ),
+        patch(
+            "courses.sync.list_course_modules",
+            return_value=[{"id": 101, "name": "Week Five"}],
+        ),
+        patch(
+            "courses.sync.list_course_pages",
+            return_value=[],
+        ),
+        patch(
+            "courses.sync.list_course_announcements",
+            return_value=[],
+        ),
+    ):
+        index_canvas_course_content(
+            user=user,
+            token="test-token",
+            courses=courses,
+        )
+
+    # Verify content from the inactive course was removed.
+    assert not CourseContent.objects.filter(
+        user=user,
+        canvas_course_id=43,
+    ).exists()
+
+    # Verify content from the active course remains available.
+    assert CourseContent.objects.filter(
+        user=user,
+        canvas_course_id=42,
+    ).count() == 1
+
+@pytest.mark.django_db
+def test_index_removes_content_when_no_active_courses():
+    """A successful empty course list should clear old indexed content."""
+
+    # Create a student with previously indexed course content.
+    user = get_user_model().objects.create_user(
+        username="no-active-courses-student",
+    )
+
+    CourseContent.objects.create(
+        user=user,
+        canvas_course_id=42,
+        canvas_content_id=101,
+        course="CS 4300",
+        content_type="module",
+        title="Previous Course Module",
+        canvas_url="https://canvas.example.edu/courses/42/modules",
+    )
+
+    # Simulate a successfully retrieved empty active course list.
+    with patch(
+        "courses.sync.canvas_base_url",
+        return_value="https://canvas.example.edu",
+    ):
+        index_canvas_course_content(
+            user=user,
+            token="test-token",
+            courses=[],
+        )
+
+    # No previously indexed content should remain for this student.
+    assert not CourseContent.objects.filter(user=user).exists()
+
+@pytest.mark.django_db
+def test_inactive_course_cleanup_preserves_other_students():
+    """Inactive course cleanup must only affect the current student."""
+
+    # Create two students with independently indexed content.
+    first_user = get_user_model().objects.create_user(
+        username="inactive-first-student",
+    )
+
+    second_user = get_user_model().objects.create_user(
+        username="inactive-second-student",
+    )
+
+    # Both students previously had access to the same course.
+    for user in [first_user, second_user]:
+        CourseContent.objects.create(
+            user=user,
+            canvas_course_id=42,
+            canvas_content_id=101,
+            course="CS 4300",
+            content_type="module",
+            title="Week Five",
+            canvas_url="https://canvas.example.edu/courses/42/modules",
+        )
+
+    # Only the first student no longer has active courses.
+    with patch(
+        "courses.sync.canvas_base_url",
+        return_value="https://canvas.example.edu",
+    ):
+        index_canvas_course_content(
+            user=first_user,
+            token="test-token",
+            courses=[],
+        )
+
+    # Verify the first student's stale content was removed.
+    assert not CourseContent.objects.filter(
+        user=first_user,
+    ).exists()
+
+    # Verify the second student's content remains untouched.
+    assert CourseContent.objects.filter(
+        user=second_user,
+    ).count() == 1
+
+@pytest.mark.django_db
+def test_failed_index_preserves_existing_content():
+    """Failed Canvas retrieval must not delete existing content."""
+
+    # Create the student who owns the indexed content.
+    user = get_user_model().objects.create_user(
+        username="failed-reconciliation-student",
+    )
+
+    # Create previously indexed content for all three content types.
+    for content_type in ["module", "page", "announcement"]:
+        CourseContent.objects.create(
+            user=user,
+            canvas_course_id=42,
+            canvas_content_id=101,
+            course="CS 4300",
+            content_type=content_type,
+            title=f"Existing {content_type}",
+            canvas_url="https://canvas.example.edu/courses/42",
+        )
+
+    # Simulate successful module retrieval followed by a failed
+    # page retrieval. The empty module response must not cause deletion.
+    with (
+        patch(
+            "courses.sync.canvas_base_url",
+            return_value="https://canvas.example.edu",
+        ),
+        patch(
+            "courses.sync.list_course_modules",
+            return_value=[],
+        ),
+        patch(
+            "courses.sync.list_course_pages",
+            side_effect=CanvasAPIError("Page retrieval failed"),
+        ),
+        patch(
+            "courses.sync.list_course_announcements",
+        ) as mock_announcements,
+    ):
+        with pytest.raises(CanvasAPIError):
+            index_canvas_course_content(
+                user=user,
+                token="test-token",
+                courses=[{"id": 42, "name": "CS 4300"}],
+            )
+
+    # All previously indexed content must remain intact.
+    assert CourseContent.objects.filter(user=user).count() == 3
+
+    # Indexing should stop after the failed API request.
+    mock_announcements.assert_not_called()
+
+@pytest.mark.django_db
+def test_failed_index_skips_inactive_course_cleanup():
+    """Incomplete indexing must not trigger inactive-course cleanup."""
+
+    # Create the student who owns the indexed content.
+    user = get_user_model().objects.create_user(
+        username="failed-inactive-cleanup-student",
+    )
+
+    # Create indexed content belonging to two courses.
+    for course_id in [42, 43]:
+        CourseContent.objects.create(
+            user=user,
+            canvas_course_id=course_id,
+            canvas_content_id=101,
+            course=f"Course {course_id}",
+            content_type="module",
+            title="Existing Module",
+            canvas_url=(
+                f"https://canvas.example.edu/courses/{course_id}"
+            ),
+        )
+
+    # Simulate Canvas reporting only course 42 as active,
+    # followed by a failure retrieving its content.
+    with (
+        patch(
+            "courses.sync.canvas_base_url",
+            return_value="https://canvas.example.edu",
+        ),
+        patch(
+            "courses.sync.list_course_modules",
+            side_effect=CanvasAPIError("Module retrieval failed"),
+        ),
+    ):
+        with pytest.raises(CanvasAPIError):
+            index_canvas_course_content(
+                user=user,
+                token="test-token",
+                courses=[{"id": 42, "name": "Course 42"}],
+            )
+
+    # Preserve both courses because indexing did not complete.
+    assert CourseContent.objects.filter(user=user).count() == 2
+
+    assert CourseContent.objects.filter(
+        user=user,
+        canvas_course_id=43,
+    ).exists()
+
+@pytest.mark.django_db
+def test_stale_content_cleanup_respects_ownership():
+    """Cleanup must not delete content from other users or courses."""
+
+    # Create two students with independently indexed content.
+    first_user = get_user_model().objects.create_user(
+        username="cleanup-owner",
+    )
+
+    second_user = get_user_model().objects.create_user(
+        username="cleanup-other-student",
+    )
+
+    # Create identical module IDs across users and courses.
+    for user, course_id in [
+        (first_user, 42),
+        (first_user, 43),
+        (second_user, 42),
+    ]:
+        CourseContent.objects.create(
+            user=user,
+            canvas_course_id=course_id,
+            canvas_content_id=101,
+            course=f"Course {course_id}",
+            content_type="module",
+            title="Existing Module",
+            canvas_url=(
+                f"https://canvas.example.edu/courses/{course_id}"
+            ),
+        )
+
+    # Synchronize only the first student's course 42.
+    sync_canvas_course_content(
+        user=first_user,
+        course={"id": 42, "name": "Course 42"},
+        modules=[],
+        pages=[],
+        announcements=[],
+        base_url="https://canvas.example.edu",
+    )
+
+    # Only the targeted student's course content should be removed.
+    assert not CourseContent.objects.filter(
+        user=first_user,
+        canvas_course_id=42,
+    ).exists()
+
+    # Preserve the same student's other course.
+    assert CourseContent.objects.filter(
+        user=first_user,
+        canvas_course_id=43,
+    ).exists()
+
+    # Preserve the other student's content.
+    assert CourseContent.objects.filter(
+        user=second_user,
+        canvas_course_id=42,
+    ).exists()
+
+    assert CourseContent.objects.count() == 2
