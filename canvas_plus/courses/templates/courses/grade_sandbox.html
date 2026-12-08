@@ -22,6 +22,8 @@
     {% elif hidden_total %}
       <p role="status">{{ hidden_total }}, so the Grade Simulator isn't available.</p>
     {% else %}
+      {# htmx would otherwise inject inline indicator styles, which the CSP blocks; no page here uses hx-indicator. #}
+      <meta name="htmx-config" content='{"includeIndicatorStyles": false}'>
       <script src="{% static 'js/htmx.min.js' %}" defer></script>
       {% include "courses/includes/sandbox_body.html" %}
     {% endif %}

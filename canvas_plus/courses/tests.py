@@ -170,6 +170,19 @@ class CoursePageTests(ConnectedStudentTestCase):
         self.assertContains(response, "<td>Week 1</td>")
         self.assertNotContains(response, "alert(")
 
+    @patch("courses.views.get_course_syllabus", return_value=FORMATTED_SYLLABUS)
+    def test_course_page_policy_blocks_any_inline_script(self, _syllabus, _list_courses):
+        """Even if sanitising missed a script, the policy only lets our own files run."""
+        response = self.open_course()
+
+        policy = response.headers["Content-Security-Policy"]
+        self.assertIn("default-src 'self'", policy)
+        self.assertNotIn("unsafe-inline", policy)
+        self.assertNotIn("script-src", policy)
+        scripts = BeautifulSoup(response.content, "html.parser").find_all("script")
+        self.assertTrue(scripts)
+        self.assertTrue(all(script.get("src") for script in scripts))
+
     @patch("courses.views.get_course_syllabus", return_value=(
         '<p>Policy <img src="https://tracker.example/pixel.png" alt="Remote">'
         '<img src="/static/images/logo.png" alt="Local"></p>'
