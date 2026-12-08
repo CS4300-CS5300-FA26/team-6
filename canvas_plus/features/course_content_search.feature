@@ -69,3 +69,9 @@ Feature: Search Canvas course content
     When Canvas reports that I have no active courses
     And I search course content for "testing"
     Then I should not see "Software Testing" in course content search results
+
+  Scenario: No course content matches the search keyword
+    Given an indexed module named "Software Testing"
+    When I search course content for "unmatchedkeyword"
+    Then I should see a course content no-results message for "unmatchedkeyword"
+    And I should not see "Software Testing" in course content search results

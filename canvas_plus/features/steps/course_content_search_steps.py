@@ -225,3 +225,16 @@ def step_canvas_no_active_courses(context):
             token="test-token",
             courses=[],
         )
+
+@then('I should see a course content no-results message for "{search_term}"')
+def step_verify_no_content_results(context, search_term):
+    """Verify the user receives feedback when no content matches."""
+
+    # Retrieve the rendered search page.
+    html = context.response.content.decode()
+
+    # Verify the expected no-results message is displayed.
+    assert f"No results for '{search_term}'" in html
+
+    # Confirm no search results were returned.
+    assert not context.response.context["search_results"]
