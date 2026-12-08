@@ -68,9 +68,6 @@ def register_view(request):
                 make_password(form.cleaned_data["password1"])
             else:
                 try:
-                    # ponytail: auth_user's DB unique constraint is case-sensitive, so two
-                    # concurrent registrations differing only in case (e.g. Alice / alice)
-                    # can still race past clean_username.
                     with transaction.atomic():
                         form.save()
                 except IntegrityError:
