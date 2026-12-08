@@ -478,3 +478,4 @@ class AvailabilityViewTests(TestCase):
         )
         self.assertEqual(invalid_response.status_code, 200)
         self.assertContains(invalid_response, "Enter valid start and end dates.")
+

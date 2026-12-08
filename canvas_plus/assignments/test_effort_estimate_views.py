@@ -543,3 +543,4 @@ def test_edit_effort_estimate_handles_ai_configuration_error(infer_mock, client)
     )
     assert b'name="estimated_effort_minutes"' in response.content
     infer_mock.assert_called_once()
+

@@ -1,5 +1,3 @@
-"""Database models for locally indexed Canvas course content."""
-
 """What Canvas+ keeps about a student's courses between visits."""
 from django.conf import settings
 from django.db import models
