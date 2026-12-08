@@ -22,4 +22,6 @@ urlpatterns = [
     ),
     #save the weekly grid's ticked blocks
     path("week/", views.availability_save_week, name="save_week"),
+    #delete the study plans the out-of-date warning lists
+    path("plans/discard/", views.availability_discard_out_of_date, name="discard_out_of_date"),
 ]
