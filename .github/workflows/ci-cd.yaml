@@ -56,6 +56,14 @@ jobs:
       - name: Check test
         run: python -m pytest
 
+      - name: Check deploy security settings
+        working-directory: canvas_plus
+        env:
+          # Long obviously-fake key so security.W009 does not trip on the short job-level placeholder.
+          DJANGO_SECRET_KEY: "ci-placeholder-secret-key-not-for-production-0123456789!@#$%"
+        # Scoped to --tag security because full check --deploy fails on pre-existing, unrelated mail.E001 (console email backend).
+        run: python manage.py check --deploy --tag security --fail-level WARNING
+
       - name: Run behave acceptance tests
         working-directory: canvas_plus
         run: python manage.py behave --settings=canvas_plus.settings_test
