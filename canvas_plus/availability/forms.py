@@ -1,5 +1,7 @@
 """Form to create and update availability"""
 
+from datetime import datetime, time, timedelta
+
 #import forms and model
 from django import forms
 from django.utils import timezone
@@ -47,4 +49,49 @@ class AvailabilityForm(forms.ModelForm):
             )
 
         #returns validated data back to django.
+        return cleaned_data
+
+
+class PlanningAssignmentFilterForm(forms.Form):
+    """Validate GET query parameters for filtering study-plan assignments."""
+
+    INVALID_DATE_MESSAGE = "Enter valid start and end dates."
+    DATE_RANGE_MESSAGE = "Enter dates before 9999-12-31."
+
+    q = forms.CharField(required=False)
+    course = forms.CharField(required=False)
+    due_from = forms.DateField(
+        required=False,
+        input_formats=["%Y-%m-%d"],
+        error_messages={"invalid": INVALID_DATE_MESSAGE},
+    )
+    due_to = forms.DateField(
+        required=False,
+        input_formats=["%Y-%m-%d"],
+        error_messages={"invalid": INVALID_DATE_MESSAGE},
+    )
+    no_due_date = forms.CharField(required=False)
+
+    def clean(self):
+        """Convert validated filter dates into timezone-aware bounds."""
+        cleaned_data = super().clean()
+        local_timezone = timezone.get_current_timezone()
+        start_day = cleaned_data.get("due_from")
+        end_day = cleaned_data.get("due_to")
+
+        try:
+            if start_day is not None:
+                cleaned_data["start_bound"] = timezone.make_aware(
+                    datetime.combine(start_day, time.min),
+                    local_timezone,
+                )
+            if end_day is not None:
+                # The day after 9999-12-31 does not exist.
+                cleaned_data["end_bound"] = timezone.make_aware(
+                    datetime.combine(end_day + timedelta(days=1), time.min),
+                    local_timezone,
+                )
+        except (OverflowError, ValueError) as exc:
+            raise forms.ValidationError(self.DATE_RANGE_MESSAGE) from exc
+
         return cleaned_data

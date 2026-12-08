@@ -5,7 +5,15 @@
   <section class="sandbox-summary" aria-label="Simulated grade">
     <p class="sandbox-label">Simulated grade</p>
     {% include "courses/includes/sandbox_grade.html" %}
+    {# Whether what I've tried is saved; a slider updates it with the grade #}
+    {% include "courses/includes/sandbox_status.html" %}
   </section>
+  {# What Canvas changed since I saved; kept until I save again or reset #}
+  {% if canvas_notes %}
+    <div id="canvas-notes">
+      {% for note in canvas_notes %}<p role="status" class="sandbox-note">{{ note }}</p>{% endfor %}
+    </div>
+  {% endif %}
   {% if no_assignments %}<p role="status">No assignments in Canvas yet.</p>{% endif %}
   {# Redrawn on every click; a slider can't change which categories have points #}
   {% if weights_note %}<p role="status" id="weights-note" class="sandbox-note">{{ weights_note }}</p>{% endif %}
@@ -21,11 +29,16 @@
         hx-target="#sandbox-grade" hx-swap="outerHTML" hx-sync="this:queue all">
     {% csrf_token %}
     {# Inside the form, so the click carries the CSRF token like every other button; the #}
-    {# browser asks first (hx-confirm), since everything I tried is lost #}
+    {# browser asks first (hx-confirm), since everything I tried and saved is lost #}
     <button type="button" class="button-secondary sandbox-action" name="action" value="reset-all"
-            hx-confirm="Reset everything back to what Canvas has? Your changes here will be lost."
+            hx-confirm="Reset everything back to what Canvas has? Your changes here and anything you saved will be lost."
             hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML" hx-disabled-elt="#sandbox-form button">
       Reset to Canvas
+    </button>
+    {# Inside the form, so Save sends every slider and box and keeps what I see #}
+    <button type="button" class="button-secondary sandbox-action" name="action" value="save"
+            hx-post="{% url 'grade_sandbox' course.id %}" hx-target="#sandbox" hx-swap="outerHTML" hx-disabled-elt="#sandbox-form button">
+      Save
     </button>
     <p class="sandbox-mode">
       Your grade counts {% if weighted %}category weights{% else %}total points{% endif %}.

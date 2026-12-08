@@ -114,3 +114,20 @@ def test_the_hour_labels_stay_put_while_the_grid_scrolls(rules):
     assert hours.get("position") == "sticky"
     assert hours.get("left") == "0"
     assert "background" in hours, "the sticky labels should have a background"
+
+BANNER_LOOK = ["padding", "border", "border-radius", "background", "color"]
+
+
+@pytest.mark.parametrize("prop", BANNER_LOOK)
+def test_the_out_of_date_warning_is_a_red_box_like_the_banners(rules, prop):
+    """The warning matches the Canvas connection banner, so it reads as a warning too."""
+    banner = rules[(None, ".connection-alert")]
+    warning = rules.get((None, ".plan-out-of-date"), {})
+    assert warning.get(prop) == banner[prop], f".plan-out-of-date {prop} should match the banner"
+
+
+def test_the_out_of_date_warning_leaves_a_gap_before_the_day_picker(rules):
+    """The Discard button sits at the bottom of the box, so the gap is the box's bottom margin."""
+    warning = rules.get((None, ".plan-out-of-date"), {})
+    bottom = warning.get("margin-bottom") or (warning.get("margin", "0").split() + ["0"] * 3)[2]
+    assert bottom not in ("0", "0px", "0rem"), f"the warning's bottom margin is {bottom!r}"

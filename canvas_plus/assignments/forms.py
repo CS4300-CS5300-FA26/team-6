@@ -7,6 +7,12 @@ from django import forms
 from .models import Assignment
 
 
+class AssignmentSearchForm(forms.Form):
+    """Validate the assignment keyword search query parameter."""
+
+    q = forms.CharField(required=False)
+
+
 class EffortEstimateForm(forms.ModelForm):
     """Allow a student to manually update an assignment effort estimate."""
 

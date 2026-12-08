@@ -170,6 +170,20 @@ class CoursePageTests(ConnectedStudentTestCase):
         self.assertContains(response, "<td>Week 1</td>")
         self.assertNotContains(response, "alert(")
 
+    @patch("courses.views.get_course_syllabus", return_value=(
+        '<p>Policy <img src="https://tracker.example/pixel.png" alt="Remote">'
+        '<img src="/static/images/logo.png" alt="Local"></p>'
+    ))
+    def test_syllabus_images_do_not_load_external_sources(self, _syllabus, _list_courses):
+        """The rendered course page retains local images without remote image URLs."""
+        response = self.open_course()
+
+        syllabus = BeautifulSoup(response.content, "html.parser").select_one(".syllabus")
+        self.assertIn("Policy", syllabus.get_text())
+        self.assertEqual(syllabus.find("img", alt="Local").get("src"), "/static/images/logo.png")
+        self.assertIsNone(syllabus.find("img", alt="Remote").get("src"))
+        self.assertNotIn("tracker.example", str(syllabus))
+
     @patch("courses.views.get_course_syllabus", return_value=FORMATTED_SYLLABUS)
     def test_course_page_links_back_to_course_list(self, _syllabus, _list_courses):
         """A student can return to the list of their courses."""
