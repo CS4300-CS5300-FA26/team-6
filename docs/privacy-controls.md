@@ -38,18 +38,19 @@ user in one transaction and signs the browser out.
 | Data | What happens on account deletion |
 | --- | --- |
 | Account, Canvas connection and encrypted token, calendar subscription digest, assignments, attachments, study files, study plans and sessions, availability, indexed course content, saved grade sandboxes, AI estimate call records | Deleted immediately; every one has a cascading foreign key to the user. |
-| Uploaded files in Bucketeer storage | Deleted right after the transaction commits (`transaction.on_commit`, from #173). If a storage delete fails, the error is logged and the scheduled `cleanup_orphaned_uploads` command removes the file once it is more than an hour old. |
+| Uploaded files in Bucketeer storage | Deleted right after the transaction commits (`transaction.on_commit`, from #173). If a storage delete fails, the error is logged and running `python manage.py cleanup_orphaned_uploads` (for example via Heroku Scheduler) removes the file once it is more than an hour old. |
 | Axes successful sign-in log (`AccessLog`: username, IP, user agent, times) | Deleted with the account. |
-| Axes failed sign-in log and lockout markers | Not deleted on request. Failures are pruned after the 60-second window and lockouts after their 15-minute cool-off, by the rate-limit handler on the next sign-in check. They are kept that long so deleting an account cannot be used to clear a lockout. |
-| Registration attempts (client IP and time, not linked to the account) | Kept for the registration throttle's rolling window, then pruned. |
-| Other signed-in sessions | Become unusable at once (the user no longer exists) and are removed when they expire or `python manage.py clearsessions` runs. |
-| Cached Canvas course list | Held in the per-process memory cache for up to one hour, keyed by the deleted connection, then dropped. |
-| Files sent to OpenAI for AI features | Already deleted from OpenAI after each request; OpenAI's own API data retention applies. |
+| Axes failed sign-in logs (`AccessFailureLog`, `AccessAttempt`) and lockout markers | Not deleted on request, so deleting an account cannot be used to clear a lockout. `AccessFailureLog` rows are pruned after the 60-second window and lockout markers after their 15-minute cool-off on the next sign-in check; `AccessAttempt` rows (with password fields masked) are pruned after 15 minutes on the next sign-in, logout, or failed sign-in. |
+| Registration attempts (client IP and time, not linked to the account) | Kept for the registration throttle's rolling window, then pruned on the next registration POST. |
+| Other signed-in sessions | Become unusable at once (the user no longer exists); expired database session rows are removed when `python manage.py clearsessions` runs (or when a client sends that expired cookie). |
+| Cached Canvas course list and sync markers | Held in the per-process memory cache for up to one hour, keyed by the deleted connection, then dropped. |
+| External calendar apps using the calendar feed URL | The feed URL stops working immediately (its subscription digest is deleted), though events already downloaded by a calendar client remain cached there until that client refreshes or removes the subscription. |
+| Prompts and files sent to OpenAI for AI features | Uploaded provider files are deleted after inference when used; OpenAI's own API data retention applies to requests already sent. |
 | Database backups | Remain until they age out of the hosting provider's backup rotation. Backups are not edited to remove one student. |
 
 Disconnecting Canvas deletes only the connection. Assignments, study plans, indexed
-course content, and uploads already in Canvas+ stay until the student removes them
-or deletes the account.
+course content, saved grade sandboxes, calendar subscriptions, and uploads already
+in Canvas+ stay until the student removes them or deletes the account.
 
 ## Tests
 

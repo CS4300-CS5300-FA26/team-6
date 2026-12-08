@@ -554,6 +554,10 @@ Joshua Douglas used Claude Code (Claude Opus 5.5) as the orchestrator and Gemini
 
 Joshua Douglas used Claude Code to plan the fix from the pentest report's recommendation for finding F3 and to review the result. Gemini 4 Neon (via Antigravity) drafted the code, the pytest and Behave tests, and the documentation updates. Claude Code tightened the cleanup command's test checks and flip-checked the tests by breaking the stored-file delete, the storage limit, and the cleanup age check on purpose; each break was caught. Claude Code ran pytest, Behave, and pylint with the CI settings before the PR was opened. After review on the PR, Claude Code wrote a failing test for simultaneous uploads getting past the quota and fixed it by re-checking the quota under a lock on the student's row.
 
+#### Account and Canvas privacy controls (issue 185)
+
+Joshua Douglas used Claude Code (Claude Opus 5.5) to implement the pentest report's recommended fix for item I9: password change with the login rate limit and session policy applied, a Canvas disconnect that deletes the saved connection, account deletion with stored file cleanup, the pytest and Behave tests, and the retention documentation. Claude Code flip-checked the tests by removing the session hash update, the rate-limited password check, and the sign-in log cleanup on purpose; each break was caught. Gemini 4 Neon (via Antigravity) reviewed the branch and found that wrong current-password attempts stored the password fields unmasked in the Axes attempt log, then added the masking setting, more failure-path tests, and corrections to the retention table. Claude Code checked each of those edits, confirmed the new masking test fails without the setting, and ran pytest, Behave, and pylint with the CI settings before the PR was opened.
+
 ### Administrative Access Security
 
 Django administrative endpoints are restricted to authorized
