@@ -47,6 +47,11 @@ SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 HEROKU_TRUSTED_INGRESS = env.bool("HEROKU_TRUSTED_INGRESS", default=False)
 AXES_CLIENT_IP_CALLABLE = "accounts.login_client_ip.get_client_ip"
 
+# Configure the administrative route and approved client networks.
+# An empty allowlist denies administrative access by default.
+ADMIN_URL_PATH = env.str("ADMIN_URL_PATH", default="admin/")
+ADMIN_ALLOWED_IPS = env.list("ADMIN_ALLOWED_IPS", default=[])
+
 # Origins (with scheme) allowed to submit POSTs, needed behind an HTTPS proxy.
 CSRF_TRUSTED_ORIGINS = env.list('DJANGO_CSRF_TRUSTED_ORIGINS', default=[])
 
@@ -71,6 +76,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    'accounts.admin_access.AdminAccessMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
