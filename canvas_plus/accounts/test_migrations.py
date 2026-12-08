@@ -54,3 +54,21 @@ class UniqueLowerUsernameMigrationTests(TransactionTestCase):
         self._migrate_to(PRIOR_MIGRATION)
         user_model.objects.create_user(username="alice")
         self.assertEqual(user_model.objects.filter(username__iexact="alice").count(), 2)
+
+    def test_migration_aborts_with_conflict_details_when_case_variants_exist(self):
+        """Existing case-variant usernames abort 0002 with a clear message and stay intact."""
+        user_model = get_user_model()
+        user_model.objects.create_user(username="steve")
+        user_model.objects.create_user(username="stEve")
+
+        with self.assertRaises(RuntimeError) as raised:
+            self._migrate_to(UNIQUE_USERNAME_MIGRATION)
+
+        message = str(raised.exception)
+        self.assertIn("steve", message)
+        self.assertIn("stEve", message)
+        self.assertIn("rename or delete", message.lower())
+        self.assertEqual(
+            set(user_model.objects.values_list("username", flat=True)),
+            {"steve", "stEve"},
+        )
