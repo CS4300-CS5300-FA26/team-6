@@ -17,6 +17,10 @@
   {% if assignment_sync_error %}
     <p role="status">{{ assignment_sync_error }}</p>
   {% endif %}
+  {# Warn students when indexed course content may be incomplete. #}
+  {% if course_content_index_error %}
+    <p role="status">{{ course_content_index_error }}</p>
+  {% endif %}
   <div class="dashboard">
   <section class="dashboard-panel">
   <h2>Upcoming Assignments</h2>

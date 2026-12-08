@@ -329,6 +329,18 @@ Assignment search supports:
 
 Search runs against locally synchronized `Assignment` records rather than making a live Canvas API request for every search. Only assignments owned by the signed-in student and currently marked as `synced` are included in normal search results.
 
+## Course Content Keyword Search
+The keyword search feature allows students to search locally indexed Canvas content across their active courses.
+Supported content types include:
+-Assignments: title and description.
+-Modules: module name.
+-Pages: title and body content.
+-Announcements: title and message content.
+Course content is retrieved through the Canvas API and indexed locally when the Upcoming Assignments page is loaded. Successful indexing is cached for one hour to reduce unnecessary API requests.
+Search results display the content title, course name, content type, and a direct link to the original Canvas content that opens in a new browser tab.
+Searches are case-insensitive and restricted to content belonging to the authenticated student. Search operations use locally stored data rather than making live Canvas API requests.
+Canvas API pagination, response validation, duplicate prevention, and independent content indexing error handling are supported.
+
 ## Dashboard known limitations
 
 - Overdue work stays listed for as long as the course is active, even if it is months old.
@@ -497,6 +509,13 @@ Nathan Hinebaugh used ChatGPT to assist with implementation planning, Django sea
 #### Calendar Feed Generation
 
 Stephen Tovar used copilot to assist with creating the .ics serialization and calendar feed end point.
+
+#### Course Content Keyword Search
+
+Nathan Hinebaugh used chatGPT to assist with implementation planning, Canvas API integration, Django model development, content synchronization, caching, keyword search functionality, pytest and Behave test development, troubleshooting, and code refactoring. All suggested code was reviewed and tested locally before being committed.
+Successful content indexing also reconciles previously stored records with the latest retrieved Canvas content. Modules, pages, and announcements that are no longer returned by Canvas are removed from the local search index, along with content belonging to courses that are no longer active.
+
+Reconciliation is restricted to the current student. Failed API requests do not trigger stale-content deletion for the affected course, and database transactions protect against partially completed course synchronization. Reconciliation occurs during the existing indexing workflow and remains subject to the established caching interval.
 
 #### Keep the calendar feed current (issue 46)
 
