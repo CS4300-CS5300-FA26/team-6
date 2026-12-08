@@ -1,5 +1,8 @@
 """Views for account creation, sign in, and sign out."""
+from django.contrib import messages
 from django.contrib.auth import login, logout
+from django.contrib.auth.hashers import make_password
+from django.db import IntegrityError, transaction
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.shortcuts import redirect, render
 from django.urls import reverse
@@ -17,12 +20,28 @@ from .canvas_client import CanvasAPIError, CanvasAuthenticationError, canvas_bas
 from .models import CanvasConnection
 from .login_forms import StudentAuthenticationForm
 
+REGISTRATION_FEEDBACK_MESSAGE = (
+    "If that username was available, your account is ready — sign in below. "
+    "If you can't sign in, register again with a different username."
+)
+
 
 def register_view(request):
-    """Show the registration form, or create the account on a valid POST."""
+    """Show the registration form, or handle a valid POST without disclosing taken usernames."""
     form = RegistrationForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
-        form.save()
+        if form.username_taken:
+            make_password(form.cleaned_data["password1"])
+        else:
+            try:
+                # ponytail: auth_user's DB unique constraint is case-sensitive, so two
+                # concurrent registrations differing only in case (e.g. Alice / alice)
+                # can still race past clean_username.
+                with transaction.atomic():
+                    form.save()
+            except IntegrityError:
+                pass
+        messages.info(request, REGISTRATION_FEEDBACK_MESSAGE)
         return redirect("login")
     return render(request, "accounts/register.html", {"form": form})
 

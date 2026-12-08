@@ -10,6 +10,9 @@
   <div class="brand"><h1>Canvas+</h1></div>
   <section class="login-box">
     <h2>Sign in</h2>
+    {% for message in messages %}
+      <p class="{{ message.tags }}" role="status">{{ message }}</p>
+    {% endfor %}
     <form method="post">
       {% csrf_token %}
       {{ form.as_p }}
