@@ -1,6 +1,16 @@
 # Login Rate Limiting
 
-Django Axes applies shared login protection to the student sign-in at `/accounts/login/` and the Django admin sign-in at `/admin/`. Both flows use the same database-backed policy and generic failure response:
+Django Axes applies shared login protection to the student sign-in
+at `/accounts/login/` and the Django admin sign-in at the route
+configured through `ADMIN_URL_PATH` (default: `/admin/`).
+
+Administrative requests must also originate from an authorized
+IP address or network before reaching the admin authentication
+system. See [Administrative Access Security](admin-access.md)
+for configuration and access requirements.
+
+Both authentication flows use the same database-backed policy
+and generic failure response:
 
 > Unable to sign in. Check your username and password, or try again later.
 

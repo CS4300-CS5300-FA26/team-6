@@ -27,6 +27,12 @@ STORAGES = {
 CACHES = {"default": {"BACKEND": "django.core.cache.backends.dummy.DummyCache"}}
 LOCMEM_CACHE = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
 
+# Permit synthetic client addresses in the isolated test environment
+# so existing authentication tests continue testing login protection.
+ADMIN_ALLOWED_IPS = ["0.0.0.0/0", "::/0"]
+ADMIN_URL_PATH = "admin/"
+HEROKU_TRUSTED_INGRESS = False
+
 # Test client requests run over plain HTTP unless a test opts into production HTTPS settings.
 SECURE_SSL_REDIRECT = False
 SESSION_COOKIE_SECURE = False
