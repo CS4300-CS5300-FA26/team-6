@@ -663,3 +663,97 @@ def test_failed_course_indexing_can_be_retried(settings):
     assert mock_index.call_count == 2
 
     cache.clear()
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "content_type",
+    ["module", "page", "announcement"],
+)
+def test_sync_removes_deleted_course_content(content_type):
+    """Content no longer returned by Canvas should be removed."""
+
+    # Create the student who owns the indexed content.
+    user = get_user_model().objects.create_user(
+        username="stale-content-student",
+    )
+
+    course = {"id": 42, "name": "CS 4300"}
+
+    # Simulate previously indexed Canvas content.
+    stale_content = CourseContent.objects.create(
+        user=user,
+        canvas_course_id=42,
+        canvas_content_id=101,
+        course="CS 4300",
+        content_type=content_type,
+        title="Deleted Course Content",
+        body="Previously searchable content.",
+        canvas_url="https://canvas.example.edu/courses/42",
+    )
+
+    # Simulate successful Canvas retrieval where the deleted
+    # content is no longer present in the returned collections.
+    sync_canvas_course_content(
+        user=user,
+        course=course,
+        modules=[],
+        pages=[],
+        announcements=[],
+        base_url="https://canvas.example.edu",
+    )
+
+    # Confirm the deleted content is removed from the local index.
+    assert not CourseContent.objects.filter(
+        pk=stale_content.pk,
+    ).exists()
+
+@pytest.mark.django_db
+def test_sync_preserves_returned_course_content():
+    """Reconciliation should remove only content missing from Canvas."""
+
+    # Create the student and course.
+    user = get_user_model().objects.create_user(
+        username="preserved-content-student",
+    )
+
+    course = {"id": 42, "name": "CS 4300"}
+
+    # Perform the initial synchronization with two modules.
+    sync_canvas_course_content(
+        user=user,
+        course=course,
+        modules=[
+            {"id": 101, "name": "Active Module"},
+            {"id": 102, "name": "Deleted Module"},
+        ],
+        pages=[],
+        announcements=[],
+        base_url="https://canvas.example.edu",
+    )
+
+    # Simulate Canvas returning only the remaining active module.
+    sync_canvas_course_content(
+        user=user,
+        course=course,
+        modules=[
+            {"id": 101, "name": "Active Module Updated"},
+        ],
+        pages=[],
+        announcements=[],
+        base_url="https://canvas.example.edu",
+    )
+
+    # Verify only the active module remains indexed.
+    records = CourseContent.objects.filter(
+        user=user,
+        canvas_course_id=42,
+        content_type="module",
+    )
+
+    assert records.count() == 1
+
+    # Confirm the remaining module was also updated correctly.
+    content = records.get()
+
+    assert content.canvas_content_id == 101
+    assert content.title == "Active Module Updated"

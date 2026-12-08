@@ -61,6 +61,30 @@ def _store_content(
         },
     )
 
+def _remove_stale_content(
+    user,
+    course_id,
+    content_type,
+    returned_ids,
+):
+    """Remove indexed content no longer returned by Canvas."""
+
+    # Restrict reconciliation to the current student,
+    # course, and content type.
+    records = CourseContent.objects.filter(
+        user=user,
+        canvas_course_id=course_id,
+        content_type=content_type,
+    )
+
+    # Preserve content that Canvas successfully returned.
+    if returned_ids:
+        records = records.exclude(
+            canvas_content_id__in=returned_ids,
+        )
+
+    # Remove stale records from the local search index.
+    records.delete()
 
 @transaction.atomic
 def sync_canvas_course_content(
@@ -119,6 +143,33 @@ def sync_canvas_course_content(
             body=announcement.get("message"),
             canvas_url=announcement["html_url"],
         )
+
+    # Remove modules no longer returned by Canvas.
+    _remove_stale_content(
+        user=user,
+        course_id=course["id"],
+        content_type=CourseContent.ContentType.MODULE,
+        returned_ids={module["id"] for module in modules},
+    )
+
+    # Remove pages no longer returned by Canvas.
+    _remove_stale_content(
+        user=user,
+        course_id=course["id"],
+        content_type=CourseContent.ContentType.PAGE,
+        returned_ids={page["page_id"] for page in pages},
+    )
+
+    # Remove announcements no longer returned by Canvas.
+    _remove_stale_content(
+        user=user,
+        course_id=course["id"],
+        content_type=CourseContent.ContentType.ANNOUNCEMENT,
+        returned_ids={
+            announcement["id"]
+            for announcement in announcements
+        },
+    )
 
 @sensitive_variables("token")
 def index_canvas_course_content(
