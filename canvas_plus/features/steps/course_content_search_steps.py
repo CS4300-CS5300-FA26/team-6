@@ -10,6 +10,12 @@ from django.urls import reverse
 from accounts.models import CanvasConnection
 from assignments.models import Assignment
 from courses.models import CourseContent
+from courses.sync import (
+    index_canvas_course_content,
+    sync_canvas_course_content,
+)
+
+from unittest.mock import patch
 
 
 @given("I am an authenticated course content search student")
@@ -187,3 +193,35 @@ def step_verify_canvas_link(context, title):
     assert f'href="{content.canvas_url}"' in article
     assert 'target="_blank"' in article
     assert 'rel="noopener noreferrer"' in article
+
+@when("Canvas no longer returns the indexed course content")
+def step_canvas_content_removed(context):
+    """Reconcile indexed content after its removal from Canvas."""
+
+    # Simulate successful retrieval of a course whose previous
+    # modules, pages, and announcements are no longer available.
+    sync_canvas_course_content(
+        user=context.user,
+        course={"id": 42, "name": "CS 4300"},
+        modules=[],
+        pages=[],
+        announcements=[],
+        base_url="https://canvas.example.edu",
+    )
+
+
+@when("Canvas reports that I have no active courses")
+def step_canvas_no_active_courses(context):
+    """Reconcile indexed content after course enrollment ends."""
+
+    # Mock the configured Canvas host and simulate a successfully
+    # retrieved empty list of active courses.
+    with patch(
+        "courses.sync.canvas_base_url",
+        return_value="https://canvas.example.edu",
+    ):
+        index_canvas_course_content(
+            user=context.user,
+            token="test-token",
+            courses=[],
+        )

@@ -10,6 +10,11 @@ from django.urls import reverse
 from assignments.models import Assignment
 from courses.models import CourseContent
 
+from courses.sync import (
+    index_canvas_course_content,
+    sync_canvas_course_content,
+)
+
 
 @pytest.fixture(name="search_student")
 def fixture_search_student(client):
@@ -399,3 +404,127 @@ def test_search_displays_assignment_type(
     assert "<h2>Testing Assignment</h2>" in html
     assert "Course: CS 4300" in html
     assert "Type: Assignment" in html
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "content_type",
+    ["module", "page", "announcement"],
+)
+def test_search_excludes_deleted_course_content(
+    client,
+    search_student,
+    content_type,
+):
+    """Deleted Canvas content should disappear from search results."""
+
+    # Create previously indexed Canvas content.
+    CourseContent.objects.create(
+        user=search_student,
+        canvas_course_id=42,
+        canvas_content_id=101,
+        course="CS 4300",
+        content_type=content_type,
+        title="Testing Course Content",
+        canvas_url="https://canvas.example.edu/courses/42",
+    )
+
+    # Confirm the indexed content is initially searchable.
+    response = client.get(
+        reverse("search_assignments"),
+        {"q": "testing"},
+    )
+
+    assert response.status_code == 200
+    assert len(response.context["search_results"]) == 1
+
+    # Simulate successful Canvas retrieval after content was deleted.
+    sync_canvas_course_content(
+        user=search_student,
+        course={"id": 42, "name": "CS 4300"},
+        modules=[],
+        pages=[],
+        announcements=[],
+        base_url="https://canvas.example.edu",
+    )
+
+    # Repeat the same search after synchronization.
+    response = client.get(
+        reverse("search_assignments"),
+        {"q": "testing"},
+    )
+
+    # Verify the deleted content no longer appears.
+    assert response.status_code == 200
+    assert not response.context["search_results"]
+    assert "No results for 'testing'" in response.content.decode()
+
+@pytest.mark.django_db
+def test_search_excludes_inactive_course_content(
+    client,
+    search_student,
+):
+    """Search should exclude content from courses no longer active."""
+
+    # Create indexed content belonging to two courses.
+    for course_id in [42, 43]:
+        CourseContent.objects.create(
+            user=search_student,
+            canvas_course_id=course_id,
+            canvas_content_id=101,
+            course=f"Course {course_id}",
+            content_type="module",
+            title=f"Testing Module {course_id}",
+            canvas_url=(
+                f"https://canvas.example.edu/courses/{course_id}"
+            ),
+        )
+
+    # Confirm both courses initially appear in search results.
+    response = client.get(
+        reverse("search_assignments"),
+        {"q": "testing"},
+    )
+
+    assert response.status_code == 200
+    assert len(response.context["search_results"]) == 2
+
+    # Simulate Canvas returning only course 42 as active.
+    with (
+        patch(
+            "courses.sync.canvas_base_url",
+            return_value="https://canvas.example.edu",
+        ),
+        patch(
+            "courses.sync.list_course_modules",
+            return_value=[
+                {"id": 101, "name": "Testing Module 42"},
+            ],
+        ),
+        patch(
+            "courses.sync.list_course_pages",
+            return_value=[],
+        ),
+        patch(
+            "courses.sync.list_course_announcements",
+            return_value=[],
+        ),
+    ):
+        index_canvas_course_content(
+            user=search_student,
+            token="test-token",
+            courses=[{"id": 42, "name": "Course 42"}],
+        )
+
+    # Repeat the search after inactive-course reconciliation.
+    response = client.get(
+        reverse("search_assignments"),
+        {"q": "testing"},
+    )
+
+    results = response.context["search_results"]
+
+    # Only content from the remaining active course should appear.
+    assert response.status_code == 200
+    assert len(results) == 1
+    assert results[0]["title"] == "Testing Module 42"
+    assert results[0]["course"] == "Course 42"

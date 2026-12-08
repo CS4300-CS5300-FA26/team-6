@@ -513,6 +513,9 @@ Stephen Tovar used copilot to assist with creating the .ics serialization and ca
 #### Course Content Keyword Search
 
 Nathan Hinebaugh used chatGPT to assist with implementation planning, Canvas API integration, Django model development, content synchronization, caching, keyword search functionality, pytest and Behave test development, troubleshooting, and code refactoring. All suggested code was reviewed and tested locally before being committed.
+Successful content indexing also reconciles previously stored records with the latest retrieved Canvas content. Modules, pages, and announcements that are no longer returned by Canvas are removed from the local search index, along with content belonging to courses that are no longer active.
+
+Reconciliation is restricted to the current student. Failed API requests do not trigger stale-content deletion for the affected course, and database transactions protect against partially completed course synchronization. Reconciliation occurs during the existing indexing workflow and remains subject to the established caching interval.
 
 #### Keep the calendar feed current (issue 46)
 

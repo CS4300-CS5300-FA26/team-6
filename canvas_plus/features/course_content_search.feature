@@ -53,3 +53,19 @@ Feature: Search Canvas course content
     Given an indexed module named "Software Testing"
     When I search course content for "testing"
     Then the "Software Testing" result should open in Canvas in a new tab
+
+  Scenario: Deleted Canvas content disappears from search results
+    Given an indexed module named "Software Testing"
+    When I search course content for "testing"
+    Then I should see "Software Testing" as a "Module" result
+    When Canvas no longer returns the indexed course content
+    And I search course content for "testing"
+    Then I should not see "Software Testing" in course content search results
+
+  Scenario: Content from inactive courses disappears from search results
+    Given an indexed module named "Software Testing"
+    When I search course content for "testing"
+    Then I should see "Software Testing" as a "Module" result
+    When Canvas reports that I have no active courses
+    And I search course content for "testing"
+    Then I should not see "Software Testing" in course content search results
