@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 from django.contrib.auth import get_user_model
-from django.test import TestCase, override_settings
+from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -155,11 +155,16 @@ def test_deploy_check_reports_no_missing_transport_security_settings():
 class ProductionHttpsBehaviorTests(TestCase):
     """Exercise HTTP redirect, proxy loop prevention, secure cookies, and HSTS responses."""
 
+    PROXIED_HTTPS_HEADERS = {
+        "HTTP_HOST": "testserver",
+        "HTTP_X_FORWARDED_PROTO": "https",
+    }
+
     @classmethod
     def setUpClass(cls):
-        super().setUpClass()
         cls.prod_settings = _load_transport_settings(BASE_PRODUCTION_ENV)
         cls.dev_settings = _load_transport_settings({"DJANGO_DEBUG": "True"})
+        super().setUpClass()
 
     def setUp(self):
         self.user = get_user_model().objects.create_user(
@@ -191,18 +196,54 @@ class ProductionHttpsBehaviorTests(TestCase):
         self.assertNotIn("preload", landing["Strict-Transport-Security"])
 
     def test_production_https_sets_secure_session_and_csrf_cookies(self):
-        """Session and CSRF cookies issued over production HTTPS carry the Secure flag."""
+        """Given production HTTPS with CSRF enforced, a valid login issues Secure cookies."""
+        csrf_client = Client(enforce_csrf_checks=True)
         with override_settings(**self.prod_settings):
-            landing = self.client.get("/", HTTP_X_FORWARDED_PROTO="https")
-            login_response = self.client.post(
+            login_page = csrf_client.get(reverse("login"), **self.PROXIED_HTTPS_HEADERS)
+            self.assertTrue(login_page.cookies["csrftoken"]["secure"])
+            token = csrf_client.cookies["csrftoken"].value
+            login_response = csrf_client.post(
                 reverse("login"),
-                {"username": "https_student", "password": "Correct-Pass-123"},
-                HTTP_X_FORWARDED_PROTO="https",
+                {
+                    "username": "https_student",
+                    "password": "Correct-Pass-123",
+                    "csrfmiddlewaretoken": token,
+                },
+                HTTP_ORIGIN="https://testserver",
+                **self.PROXIED_HTTPS_HEADERS,
             )
 
-        self.assertTrue(landing.cookies["csrftoken"]["secure"])
         self.assertEqual(login_response.status_code, 302)
         self.assertTrue(login_response.cookies["sessionid"]["secure"])
+
+    def test_production_https_login_rejects_missing_csrf_token_or_untrusted_origin(self):
+        """Given production HTTPS with CSRF enforced, missing tokens or foreign origins get 403."""
+        csrf_client = Client(enforce_csrf_checks=True)
+        with override_settings(**self.prod_settings):
+            missing_token_response = csrf_client.post(
+                reverse("login"),
+                {"username": "https_student", "password": "Correct-Pass-123"},
+                HTTP_ORIGIN="https://testserver",
+                **self.PROXIED_HTTPS_HEADERS,
+            )
+            csrf_client.get(reverse("login"), **self.PROXIED_HTTPS_HEADERS)
+            token = csrf_client.cookies["csrftoken"].value
+            bad_origin_response = csrf_client.post(
+                reverse("login"),
+                {
+                    "username": "https_student",
+                    "password": "Correct-Pass-123",
+                    "csrfmiddlewaretoken": token,
+                },
+                HTTP_ORIGIN="https://evil.example",
+                **self.PROXIED_HTTPS_HEADERS,
+            )
+
+        self.assertEqual(missing_token_response.status_code, 403)
+        self.assertNotIn("sessionid", missing_token_response.cookies)
+        self.assertEqual(bad_origin_response.status_code, 403)
+        self.assertNotIn("sessionid", bad_origin_response.cookies)
+        self.assertNotIn("sessionid", csrf_client.cookies)
 
     def test_debug_mode_keeps_plain_http_functional_without_redirect_or_hsts(self):
         """Failure/dev path: with DEBUG enabled, HTTP requests are not redirected to HTTPS."""
