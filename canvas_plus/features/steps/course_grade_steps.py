@@ -1,5 +1,6 @@
 """Behavior steps for the current grade on a course page."""
-# pylint: disable=missing-function-docstring,not-callable
+# pylint: disable=not-callable  # behave sets given/when/then at import; pylint sees placeholders
+# pylint: disable=missing-function-docstring  # each step's decorator sentence documents it
 
 from behave import given, then
 from bs4 import BeautifulSoup

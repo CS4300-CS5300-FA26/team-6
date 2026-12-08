@@ -1,5 +1,6 @@
 """Behavior steps for the grade sandbox."""
-# pylint: disable=missing-function-docstring,not-callable
+# pylint: disable=not-callable  # behave sets given/when/then at import; pylint sees placeholders
+# pylint: disable=missing-function-docstring  # each step's decorator sentence documents it
 from unittest.mock import Mock, patch
 
 from behave import given, then, when

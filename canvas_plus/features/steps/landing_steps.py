@@ -1,6 +1,6 @@
 """Step definitions for landing_page.feature (card #82), grouped by scenario."""
-# The step sentence in each decorator documents the function, so no docstrings.
-# pylint: disable=not-callable,missing-function-docstring
+# pylint: disable=not-callable  # behave sets given/when/then at import; pylint sees placeholders
+# pylint: disable=missing-function-docstring  # each step's decorator sentence documents it
 from datetime import timedelta
 from html import unescape
 

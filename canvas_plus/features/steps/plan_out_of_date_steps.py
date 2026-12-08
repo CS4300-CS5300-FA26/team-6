@@ -1,6 +1,6 @@
 """Behave steps for telling a student their study plan is out of date (issue #53)."""
-# Behave decorators are callable; pylint cannot infer their dynamic registration.
-# pylint: disable=not-callable,missing-function-docstring
+# pylint: disable=not-callable  # behave sets given/when/then at import; pylint sees placeholders
+# pylint: disable=missing-function-docstring  # each step's decorator sentence documents it
 
 from datetime import datetime, timedelta
 from unittest.mock import patch
@@ -85,8 +85,7 @@ def has_plan(user, title):
 # Not "it is {when}": that would also match course_hub.feature's
 # "it is Wednesday, November 11 at 5:00 PM in Denver". The year keeps them apart.
 @given("it is {weekday}, {month} {day:d}, {year:d} at {clock}")
-# Behave passes one argument per field in the pattern.
-# pylint: disable-next=too-many-arguments,too-many-positional-arguments
+# pylint: disable-next=too-many-arguments,too-many-positional-arguments  # one per pattern field
 def step_clock(context, weekday, month, day, year, clock):
     """Fix the moment. localdate() reads now(), so today follows from this one patch.
 

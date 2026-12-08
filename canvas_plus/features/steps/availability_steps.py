@@ -1,7 +1,6 @@
 """Behave step definitions for student availability acceptance tests."""
 
-# disable false-positive pylint error
-# pylint: disable=not-callable
+# pylint: disable=not-callable  # behave sets given/when/then at import; pylint sees placeholders
 
 # Imports needed for tests and file functionality.
 from datetime import time, timedelta
