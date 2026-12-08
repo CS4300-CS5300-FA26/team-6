@@ -32,7 +32,7 @@ Feature: Out-of-date study plans
     And I have a study plan with a session for "HW3" on Friday from 2:00 PM to 3:00 PM
     When the due date for "HW3" moves to Friday at 9:00 AM
     And I view the Study Plan page
-    Then I am told my study plan is out of date because "HW3" is now due before its session on Friday at 2:00 PM
+    Then I am told my study plan is out of date because my "HW3" session on Friday at 2:00 PM ends after its due date, Friday at 9:00 AM
 
   # Not out of date
 

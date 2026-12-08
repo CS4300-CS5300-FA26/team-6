@@ -64,8 +64,8 @@ def outside(title, day_and_time):
     return f'my "{title}" session on {day_and_time} is outside my availability'
 
 
-def due_before(title, day_and_time):
-    return f'"{title}" is now due before its session on {day_and_time}'
+def ends_after_due(title, session_time, due_time):
+    return f'my "{title}" session on {session_time} ends after its due date, {due_time}'
 
 
 class OutOfDateCase(TestCase):
@@ -153,7 +153,21 @@ class DueDateTests(OutOfDateCase):
         hw3 = self.assignment(due=at(FRIDAY, 9))
         plan = self.plan((hw3, at(FRIDAY, 14), at(FRIDAY, 15)))
 
-        self.assertEqual(self.reasons(), {plan: [due_before("HW3", "Friday at 2:00 PM")]})
+        self.assertEqual(
+            self.reasons(),
+            {plan: [ends_after_due("HW3", "Friday at 2:00 PM", "Friday at 9:00 AM")]},
+        )
+
+    def test_a_session_the_due_date_falls_inside_says_it_ends_after_the_due_date(self):
+        # Due mid-session: the assignment is not due before the session starts.
+        self.available(FRIDAY, 14, 16)
+        hw3 = self.assignment(due=at(FRIDAY, 14, 30))
+        plan = self.plan((hw3, at(FRIDAY, 14), at(FRIDAY, 15)))
+
+        self.assertEqual(
+            self.reasons(),
+            {plan: [ends_after_due("HW3", "Friday at 2:00 PM", "Friday at 2:30 PM")]},
+        )
 
     def test_a_session_ending_exactly_at_the_due_date_is_up_to_date(self):
         self.available(FRIDAY, 14, 16)
@@ -175,7 +189,7 @@ class DueDateTests(OutOfDateCase):
 
         self.assertEqual(self.reasons(), {plan: [outside("HW3", "Friday at 2:00 PM")]})
 
-    def test_an_assignment_with_no_due_date_is_never_due_before_its_session(self):
+    def test_an_assignment_with_no_due_date_is_never_flagged_for_its_due_date(self):
         self.available(FRIDAY, 14, 16)
         self.plan((self.assignment(due=None), at(FRIDAY, 14), at(FRIDAY, 15)))
 
@@ -214,7 +228,10 @@ class ReasonTests(OutOfDateCase):
 
         self.assertEqual(
             self.reasons(),
-            {plan: [outside("HW3", "Friday at 2:00 PM"), due_before("HW3", "Friday at 2:00 PM")]},
+            {plan: [
+                outside("HW3", "Friday at 2:00 PM"),
+                ends_after_due("HW3", "Friday at 2:00 PM", "Friday at 9:00 AM"),
+            ]},
         )
 
     def test_reasons_for_several_sessions_come_in_start_order(self):

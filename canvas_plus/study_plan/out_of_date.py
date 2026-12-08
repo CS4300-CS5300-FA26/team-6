@@ -42,7 +42,8 @@ def out_of_date_reasons(user, now):
             )
         if not session.late and due is not None and session.end > due:
             reasons.setdefault(session.plan, []).append(
-                f'"{title}" is now due before its session on {_when(session.start)}'
+                f'my "{title}" session on {_when(session.start)} '
+                f'ends after its due date, {_when(due)}'
             )
     return reasons
 
