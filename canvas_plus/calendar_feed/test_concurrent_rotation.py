@@ -48,7 +48,7 @@ class ConcurrentRotationTests(TransactionTestCase):
                 if response.status_code == 200:
                     token = feed_token(copyable_feed_url(response))
                 results.append((response.status_code, token))
-            except Exception as error:  # pylint: disable=broad-exception-caught
+            except Exception as error:  # pylint: disable=broad-exception-caught  # hand any thread error to the test
                 ready.abort()
                 errors.append(error)
             finally:

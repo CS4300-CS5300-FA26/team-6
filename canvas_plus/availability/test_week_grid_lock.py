@@ -71,7 +71,7 @@ class WeekGridSaveLockTests(TransactionTestCase):
         def save(blocks):
             try:
                 save_week(self.user, TODAY, blocks)
-            except Exception as error:  # pylint: disable=broad-exception-caught
+            except Exception as error:  # pylint: disable=broad-exception-caught  # hand any thread error to the test
                 errors.append(error)
             finally:
                 connection.close()
@@ -126,7 +126,7 @@ class WeekGridSaveLockTests(TransactionTestCase):
         def save(user, blocks):
             try:
                 save_week(user, TODAY, blocks)
-            except Exception as error:  # pylint: disable=broad-exception-caught
+            except Exception as error:  # pylint: disable=broad-exception-caught  # hand any thread error to the test
                 errors.append(error)
             finally:
                 connection.close()
@@ -183,7 +183,7 @@ class WeekGridSaveLockTests(TransactionTestCase):
             try:
                 response = client.post(save_url, {"block": [f"2020-11-19T{hour:02d}"]})
                 responses.append((response.status_code, response.url))
-            except Exception as error:  # pylint: disable=broad-exception-caught
+            except Exception as error:  # pylint: disable=broad-exception-caught  # hand any thread error to the test
                 errors.append(error)
                 ready.abort()
             finally:
