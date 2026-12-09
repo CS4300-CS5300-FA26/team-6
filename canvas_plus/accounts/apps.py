@@ -7,10 +7,10 @@ class AccountsConfig(AppConfig):
     name = "accounts"
 
     def ready(self):
-        # Import admin only after app loading; it imports admin model modules.
-        from django.contrib import admin  # pylint: disable=import-outside-toplevel
+        # pylint: disable-next=import-outside-toplevel  # admin imports models, so wait for ready()
+        from django.contrib import admin
 
-        # The login form is needed only when registering it with the admin site.
-        from .login_forms import AdminLoginAuthenticationForm  # pylint: disable=import-outside-toplevel
+        # pylint: disable-next=import-outside-toplevel  # the form imports auth models, same reason
+        from .login_forms import AdminLoginAuthenticationForm
 
         admin.site.login_form = AdminLoginAuthenticationForm

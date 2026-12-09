@@ -1,7 +1,8 @@
 """Django Settings Used specifically for testing."""
 
-# import normal Django settings
-from .settings import * #pylint: disable=wildcard-import,unused-wildcard-import
+# Test settings start from every production setting, then override a few below.
+# pylint: disable-next=wildcard-import,unused-wildcard-import  # Django settings override pattern
+from .settings import *
 from . import settings as base_settings
 
 #Copy normal installed apps and add behave-django.

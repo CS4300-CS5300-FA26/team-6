@@ -1,6 +1,4 @@
 """Open and remove contracts: private downloads and reversible confirmation."""
-# Django supplies managers dynamically; pytest resolves application imports.
-# pylint: disable=no-member,import-error
 
 from pathlib import Path
 from unittest.mock import Mock, patch

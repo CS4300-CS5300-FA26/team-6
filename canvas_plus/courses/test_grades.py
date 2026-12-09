@@ -1,7 +1,7 @@
 """Unit tests for the current grade shown on a course page."""
 import pytest
 
-from courses.grades import current_grade  # pylint: disable=import-error
+from courses.grades import current_grade
 
 
 def course_with_grade(score, letter=None):

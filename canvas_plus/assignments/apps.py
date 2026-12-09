@@ -10,4 +10,6 @@ class AssignmentsConfig(AppConfig):
 
     def ready(self):
         """Register assignment model signal receivers."""
-        from . import signals  # pylint: disable=import-outside-toplevel,unused-import
+        # Receivers can only be imported once models are loaded (Django signals docs).
+        # pylint: disable-next=import-outside-toplevel,unused-import  # import registers receivers
+        from . import signals

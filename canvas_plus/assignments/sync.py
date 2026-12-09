@@ -6,9 +6,6 @@ from django.views.decorators.debug import sensitive_variables
 
 from .models import Assignment
 
-# Django wires model managers at runtime; pylint cannot infer them without pylint-django.
-# pylint: disable=no-member
-
 SYNC_CACHE_SECONDS = 60 * 60
 _SYNC_SUCCEEDED = "success"
 
@@ -63,7 +60,7 @@ def sync_canvas_assignments_if_needed(
     try:
         canvas_assignments = assignment_fetcher()
         sync_canvas_assignments(user, courses, canvas_assignments)
-    except Exception:  # pylint: disable=broad-exception-caught
+    except Exception:
         Assignment.objects.filter(
             user=user,
             canvas_course_id__in={course["id"] for course in courses},

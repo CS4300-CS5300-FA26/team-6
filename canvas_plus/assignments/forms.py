@@ -16,7 +16,7 @@ class AssignmentSearchForm(forms.Form):
 class EffortEstimateForm(forms.ModelForm):
     """Allow a student to manually update an assignment effort estimate."""
 
-    class Meta:  # pylint: disable=too-few-public-methods
+    class Meta:  # pylint: disable=too-few-public-methods  # Django Meta is config, not behavior
         """Configure the Assignment field exposed by this form."""
 
         # This form updates an existing Assignment record.

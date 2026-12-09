@@ -328,7 +328,7 @@ def test_infer_supports_different_response_models():
         ]
 
         with pytest.raises(TypeError):
-            infer(  # pylint: disable=unexpected-keyword-arg
+            infer(  # pylint: disable=unexpected-keyword-arg  # the bad keyword is the test
                 "Count",
                 "three",
                 Answer,

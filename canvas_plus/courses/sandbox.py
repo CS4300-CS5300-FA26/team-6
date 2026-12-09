@@ -4,7 +4,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 
 @dataclass(frozen=True)
-class SandboxRow:  # pylint: disable=too-many-instance-attributes
+class SandboxRow:  # pylint: disable=too-many-instance-attributes  # one field per grade input
     """One assignment in the sandbox: its category, score, and max points.
 
     A graded row starts locked at my real Canvas score, and any row can be locked or

@@ -1,6 +1,4 @@
 """Simultaneous uploads cannot both take a student's last quota slot (PostgreSQL only)."""
-# Django supplies managers dynamically; pytest resolves application imports.
-# pylint: disable=no-member,import-error
 
 import threading
 from unittest.mock import patch

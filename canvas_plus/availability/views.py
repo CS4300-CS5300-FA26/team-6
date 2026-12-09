@@ -9,8 +9,8 @@ from django.views.decorators.http import require_POST
 from django.utils import timezone
 from assignments.models import Assignment
 from assignments.views import load_canvas_context
-from study_plan.selectors import study_plan_context  # pylint: disable=import-error
-from study_plan.out_of_date import (  # pylint: disable=import-error
+from study_plan.selectors import study_plan_context
+from study_plan.out_of_date import (
     discard_out_of_date_plans,
     out_of_date_reasons,
 )
@@ -22,7 +22,7 @@ from .week_grid import GRID_LABELS, save_week, week_grid
 def availability_list(request):
     """display and create availability entries for logged-in student."""
     #get only availability records belonging to current user.
-    availability_entries = Availability.objects.filter( # pylint: disable=no-member
+    availability_entries = Availability.objects.filter(
         user=request.user
     ).order_by("date", "start_time")
 

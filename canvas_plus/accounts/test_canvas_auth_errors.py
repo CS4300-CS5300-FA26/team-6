@@ -6,6 +6,7 @@ so that losing access to one course does not require reconnecting Canvas.
 
 import json
 from datetime import datetime, timezone
+from io import BytesIO
 from unittest.mock import patch
 
 import pytest
@@ -43,7 +44,7 @@ def http_response(status, body, headers=None):
     response = requests.Response()
     response.status_code = status
     response.headers.update(headers or {})
-    response._content = body.encode()  # pylint: disable=protected-access
+    response.raw = BytesIO(body.encode())
     response.encoding = "utf-8"
     return response
 
@@ -60,8 +61,7 @@ def saved_student_fixture(client, django_user_model, settings, monkeypatch):
     connection = CanvasConnection(user=user, canvas_url=settings.CANVAS_BASE_URL)
     connection.set_token(TOKEN)
     connection.save()
-    # Django supplies a datetime value for this model field after saving.
-    # pylint: disable-next=no-member
+    # pylint: disable-next=no-member  # pylint sees DateTimeField; a saved row holds a datetime
     cache.set(f"canvas-courses:{connection.pk}:{connection.updated_at.timestamp()}", [COURSE])
     yield client, connection
     cache.clear()

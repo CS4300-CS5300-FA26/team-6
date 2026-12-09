@@ -6,7 +6,6 @@ from bs4 import BeautifulSoup
 from django.core.cache import cache
 from django.urls import reverse
 
-# pylint: disable=import-error
 from accounts.canvas_client import CanvasAPIError, CanvasAuthenticationError
 from courses.tests import CURRENT_COURSE, ConnectedStudentTestCase
 
