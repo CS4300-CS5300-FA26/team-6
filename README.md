@@ -271,6 +271,11 @@ With `DJANGO_DEBUG=False`, Django redirects HTTP requests to HTTPS (trusting Her
 `Strict-Transport-Security` header (`max-age=3600; includeSubDomains`, with `preload`
 off). Set `DJANGO_SECURE_HSTS_SECONDS` to adjust the HSTS max-age in production.
 
+Every response also carries a `Content-Security-Policy` that only lets the browser run
+scripts and styles served by Canvas+ itself. See the
+[Content Security Policy guide](docs/content-security-policy.md) for the policy, template
+rules, and the `DJANGO_CSP_REPORT_ONLY` rollout switch.
+
 ## Connecting a Canvas account
 
 Sign in to Canvas+ and open **Settings** from the sidebar. Paste a personal
@@ -554,6 +559,9 @@ Joshua Douglas used Claude Code (Claude Opus 5.5) as the orchestrator and Gemini
 
 Joshua Douglas used Claude Code to plan the fix from the pentest report's recommendation for finding F3 and to review the result. Gemini 4 Neon (via Antigravity) drafted the code, the pytest and Behave tests, and the documentation updates. Claude Code tightened the cleanup command's test checks and flip-checked the tests by breaking the stored-file delete, the storage limit, and the cleanup age check on purpose; each break was caught. Claude Code ran pytest, Behave, and pylint with the CI settings before the PR was opened. After review on the PR, Claude Code wrote a failing test for simultaneous uploads getting past the quota and fixed it by re-checking the quota under a lock on the student's row.
 
+#### Content Security Policy (issue 178)
+
+Joshua Douglas used Claude Code (Claude Opus 5.5) to implement the pentest report's recommended fix for item I2: turning on Django's built-in CSP middleware, moving the inline scripts, onload handler, and style blocks into static files, and writing the pytest and Behave tests (seen failing before the fix). Gemini 4 Neon (via Antigravity) reviewed the branch against the issue's acceptance criteria and the report before the PR was opened.
 #### Pylint suppression review (issue 187)
 
 Joshua Douglas used Claude Code (Claude Opus 5.5) to review every pylint suppression in the project. Claude Code found that the import-error suppressions came from pylint not seeing canvas_plus/ as a source root, fixed that in the pylint config, removed the suppressions pylint reported as no longer needed, fixed the ones that had a clean fix, added an inline reason to the rest, and added a test plus a lint gate so suppressions without a reason or that are no longer needed fail CI. Gemini 4 Neon (via Antigravity) reviewed the branch and removed a few more suppressions (a migration's unused-argument disables and a duplicate-code disable in the assignments tests), corrected two inaccurate reasons, and tightened the suppression test. Claude Code checked those edits and re-ran pytest, Behave, and pylint with the CI settings before the PR was opened.

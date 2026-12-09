@@ -14,6 +14,7 @@ import os
 from datetime import timedelta
 from pathlib import Path
 import environ
+from django.utils.csp import CSP
 
 from .storage_config import storages_from_env
 
@@ -57,6 +58,20 @@ AXES_CLIENT_IP_CALLABLE = "accounts.login_client_ip.get_client_ip"
 ADMIN_URL_PATH = env.str("ADMIN_URL_PATH", default="admin/")
 ADMIN_ALLOWED_IPS = env.list("ADMIN_ALLOWED_IPS", default=[])
 
+# Content-Security-Policy (issue #178, see docs/content-security-policy.md).
+# Scripts and styles must be static files from this site; no inline code or eval.
+CONTENT_SECURITY_POLICY = {
+    "default-src": [CSP.SELF],
+    "object-src": [CSP.NONE],
+    "base-uri": [CSP.NONE],
+    "form-action": [CSP.SELF],
+}
+# Rollout switch: send the same policy as report-only so violations are logged, not blocked.
+if env.bool("DJANGO_CSP_REPORT_ONLY", default=False):
+    SECURE_CSP_REPORT_ONLY = CONTENT_SECURITY_POLICY
+else:
+    SECURE_CSP = CONTENT_SECURITY_POLICY
+
 # Origins (with scheme) allowed to submit POSTs, needed behind an HTTPS proxy.
 CSRF_TRUSTED_ORIGINS = env.list('DJANGO_CSRF_TRUSTED_ORIGINS', default=[])
 
@@ -81,6 +96,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    'django.middleware.csp.ContentSecurityPolicyMiddleware',
     'accounts.admin_access.AdminAccessMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
