@@ -86,6 +86,19 @@ class PasswordChangeTests(_PrivacyControlTestCase):
         self.user.refresh_from_db()
         self.assertTrue(self.user.check_password(PASSWORD))
 
+    def test_password_change_rejects_weak_new_password(self):
+        """A common new password fails the configured validators and changes nothing."""
+        response = self.csrf_post(self.client, reverse("password_change"), {
+            "old_password": PASSWORD,
+            "new_password1": "password123",
+            "new_password2": "password123",
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "This password is too common.")
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password(PASSWORD))
+
     def test_password_change_rejects_wrong_current_password(self):
         """A wrong current password leaves the password unchanged and masks Axes post_data."""
         response = self.csrf_post(self.client, reverse("password_change"), {
