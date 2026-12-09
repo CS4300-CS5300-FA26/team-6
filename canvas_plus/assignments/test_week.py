@@ -7,7 +7,6 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 
-# pylint: disable=import-error
 from assignments.models import Assignment
 from assignments.week import UNAVAILABLE_MESSAGE, this_week, this_week_context
 

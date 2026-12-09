@@ -1,7 +1,7 @@
 """Unit tests for turning a cleaned syllabus's file links into viewers and downloads."""
 import pytest
 
-from courses.files import embed_file_viewers  # pylint: disable=import-error
+from courses.files import embed_file_viewers
 
 
 def file_link(title, file_id, text):

@@ -12,6 +12,7 @@ from .canvas_client import (
     CanvasAPIError,
     CanvasAuthenticationError,
     CanvasFileTooLarge,
+    _normalize_assignment,
     download_course_file,
     get_course_file,
     get_course_grade,
@@ -1021,7 +1022,6 @@ def test_upcoming_assignments_require_positive_nonboolean_assignment_id(identity
 ])
 def test_assignment_only_exposes_released_scores(submission, expected):
     """Only graded, posted, non-excused numeric scores belong to the student."""
-    from .canvas_client import _normalize_assignment  # pylint: disable=import-outside-toplevel
     result = _normalize_assignment(
         {"id": 1, "name": "Homework", "submission": submission, "points_possible": 100},
         "CS 4300", 1,
@@ -1035,7 +1035,6 @@ def test_assignment_only_exposes_released_scores(submission, expected):
 @pytest.mark.parametrize("value", [True, False, "92"])
 def test_assignment_rejects_non_numeric_grade_fields(field, value):
     """Malformed grades fail even when the submission has not been posted."""
-    from .canvas_client import _normalize_assignment  # pylint: disable=import-outside-toplevel
     assignment = {"id": 1, "name": "Homework", "submission": {}}
     if field == "score":
         assignment["submission"][field] = value

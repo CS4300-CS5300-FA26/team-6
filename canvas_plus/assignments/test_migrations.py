@@ -1,9 +1,5 @@
 """Migration tests for the user-owned assignment schema change (#42)."""
 
-# Django wires managers (objects) at runtime; this project lints without
-# pylint-django, so pylint cannot infer those members.
-# pylint: disable=no-member
-
 import pytest
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -12,8 +8,8 @@ from django.db.migrations.executor import MigrationExecutor
 from django.test import TransactionTestCase
 from django.utils import timezone
 
-from assignments.models import Assignment, Attachment, StudyFile  # pylint: disable=import-error
-from assignments.test_models import use_temp_media_root  # pylint: disable=import-error
+from assignments.models import Assignment, Attachment, StudyFile
+from assignments.test_models import use_temp_media_root
 
 PRIOR_MIGRATION = ("assignments", "0002_alter_assignment_id")
 OWNERSHIP_MIGRATION = ("assignments", "0003_assignment_user_studyfile_attachment")
@@ -67,15 +63,15 @@ class AssignmentOwnershipMigrationTests(TransactionTestCase):
         ownership_apps = self._migrate_to(OWNERSHIP_MIGRATION)
 
         # Use models exactly as they existed at migration 0003.
-        HistoricalAssignment = ownership_apps.get_model(
+        historical_assignment = ownership_apps.get_model(
             "assignments",
             "Assignment",
         )
-        HistoricalStudyFile = ownership_apps.get_model(
+        historical_study_file = ownership_apps.get_model(
             "assignments",
             "StudyFile",
         )
-        HistoricalAttachment = ownership_apps.get_model(
+        historical_attachment = ownership_apps.get_model(
             "assignments",
             "Attachment",
         )
@@ -86,7 +82,7 @@ class AssignmentOwnershipMigrationTests(TransactionTestCase):
         )
 
         # Create an assignment using the historical 0003 schema.
-        assignment = HistoricalAssignment.objects.create(
+        assignment = historical_assignment.objects.create(
             user_id=user.id,
             title="Owned project",
             course="CS 4300",
@@ -96,7 +92,7 @@ class AssignmentOwnershipMigrationTests(TransactionTestCase):
 
         # Confirm the nullable due_date field behaves as expected.
         self.assertIsNone(
-            HistoricalAssignment.objects.get(
+            historical_assignment.objects.get(
                 pk=assignment.pk
             ).due_date
         )
@@ -104,7 +100,7 @@ class AssignmentOwnershipMigrationTests(TransactionTestCase):
         # Confirm the uniqueness constraint added by the migration works.
         with transaction.atomic():
             with self.assertRaises(IntegrityError):
-                HistoricalAssignment.objects.create(
+                historical_assignment.objects.create(
                     user_id=user.id,
                     canvas_course_id=42,
                     title="Duplicate mirror",
@@ -113,7 +109,7 @@ class AssignmentOwnershipMigrationTests(TransactionTestCase):
                 )
 
         # Create a historical StudyFile using the 0003 schema.
-        study_file = HistoricalStudyFile.objects.create(
+        study_file = historical_study_file.objects.create(
             user_id=user.id,
             file=SimpleUploadedFile(
                 "notes.pdf",
@@ -124,7 +120,7 @@ class AssignmentOwnershipMigrationTests(TransactionTestCase):
         )
 
         # Create a historical attachment using foreign-key IDs.
-        HistoricalAttachment.objects.create(
+        historical_attachment.objects.create(
             user_id=user.id,
             assignment_id=assignment.id,
             study_file_id=study_file.id,
@@ -132,7 +128,7 @@ class AssignmentOwnershipMigrationTests(TransactionTestCase):
 
         # Confirm the attachment row was created.
         self.assertEqual(
-            HistoricalAttachment.objects.filter(
+            historical_attachment.objects.filter(
                 assignment_id=assignment.id
             ).count(),
             1,

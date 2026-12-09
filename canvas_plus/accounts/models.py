@@ -53,7 +53,7 @@ class RegistrationAttempt(models.Model):
     attempted_at = models.DateTimeField(default=timezone.now, db_index=True)
     objects = models.Manager()
 
-    class Meta:  # pylint: disable=too-few-public-methods
+    class Meta:  # pylint: disable=too-few-public-methods  # Django Meta is config, not behavior
         """Index attempts by client IP and timestamp for rolling-window queries."""
 
         indexes = [

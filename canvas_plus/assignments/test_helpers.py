@@ -33,3 +33,17 @@ def configure_canvas_user(
     connection.save()
     test_case.client.force_login(user)
     return user, connection
+
+
+def sample_canvas_assignment(due_date):
+    """Return a normalized Canvas assignment dict for assignments page tests."""
+    return {
+        "id": 101,
+        "course_id": 42,
+        "title": "Canvas Project 1",
+        "course_name": "CS 4300",
+        "canvas_assignment_id": 101,
+        "canvas_course_id": 42,
+        "due_date": due_date,
+        "submitted": False,
+    }

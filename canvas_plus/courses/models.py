@@ -44,7 +44,7 @@ class CourseContent(models.Model):
     # Store the direct link to the original content in Canvas.
     canvas_url = models.URLField(max_length=500)
 
-    class Meta: # pylint: disable=too-few-public-methods
+    class Meta:  # pylint: disable=too-few-public-methods  # Django Meta is config, not behavior
         """Prevent duplicate indexed content for the same student."""
 
         constraints = [
@@ -74,7 +74,7 @@ class SavedSandbox(models.Model):
     course_id = models.PositiveBigIntegerField()  # Canvas's id for the course
     setup = models.JSONField()
 
-    class Meta:  # pylint: disable=too-few-public-methods
+    class Meta:  # pylint: disable=too-few-public-methods  # Django Meta is config, not behavior
         """One save per student per course; saving again replaces it."""
 
         constraints = [models.UniqueConstraint(fields=["user", "course_id"],

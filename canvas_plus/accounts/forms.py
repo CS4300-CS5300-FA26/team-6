@@ -6,10 +6,11 @@ from django.core.exceptions import ValidationError
 from django.views.decorators.debug import sensitive_variables
 
 
-class RegistrationForm(UserCreationForm):  # pylint: disable=too-many-ancestors
+# pylint: disable-next=too-many-ancestors  # the depth comes from Django's UserCreationForm
+class RegistrationForm(UserCreationForm):
     """Validate a new username and password without disclosing taken usernames."""
 
-    class Meta:  # pylint: disable=too-few-public-methods
+    class Meta:  # pylint: disable=too-few-public-methods  # Django Meta is config, not behavior
         """Use Django's built-in user model with only a username field."""
         model = get_user_model()
         fields = ("username",)

@@ -10,18 +10,10 @@ from django.utils import timezone
 
 from accounts.canvas_client import CanvasAPIError, CanvasAuthenticationError
 from assignments.grades import RECENT_WINDOW
-from assignments.test_helpers import configure_canvas_user
+from assignments.test_helpers import configure_canvas_user, sample_canvas_assignment
 
 COURSES = [{"id": 42, "name": "CS 4300"}]
-UPCOMING = [{
-    "id": 101,
-    "course_id": 42,
-    "title": "Canvas Project 1",
-    "course_name": "CS 4300",
-    "canvas_assignment_id": 101, "canvas_course_id": 42,
-    "due_date": timezone.now() + timedelta(days=7),
-    "submitted": False,
-}]
+UPCOMING = [sample_canvas_assignment(timezone.now() + timedelta(days=7))]
 
 
 @pytest.mark.integration

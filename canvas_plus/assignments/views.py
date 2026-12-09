@@ -88,7 +88,7 @@ def _index_course_content(user, token, courses, connection, session):
         # Allow the caller to handle expired Canvas credentials.
         raise
 
-    except Exception:  # pylint: disable=broad-exception-caught
+    except Exception:  # pylint: disable=broad-exception-caught  # indexing must not block the page
         # Preserve assignment loading if unexpected indexing errors occur.
         return {
             "course_content_index_error": (
@@ -155,7 +155,8 @@ def load_canvas_context(user, *, sync_all_assignments=False, load_upcoming=True)
                         )
                     except CanvasAuthenticationError:
                         raise
-                    except Exception:  # pylint: disable=broad-exception-caught
+                    except Exception:  # pylint: disable=broad-exception-caught  # best-effort
+                        # A failed sync shows a message; the page still loads from Canvas.
                         graded_context["assignment_sync_error"] = (
                             "Unable to sync Canvas assignments. Please try again."
                         )
@@ -331,8 +332,7 @@ def assignment_list(request):
                 canvas_assignment["effort_estimate_source"] = (
                     local_assignment.effort_estimate_source
                 )
-        # Django supplies model managers dynamically.
-        attachments = Attachment.objects.filter(  # pylint: disable=no-member
+        attachments = Attachment.objects.filter(
             user=request.user,
             assignment__canvas_assignment_id__in=assignments_by_id,
         ).select_related("study_file", "assignment").order_by("study_file__uploaded_at")
@@ -400,8 +400,7 @@ def upload_attachments(request, course_id, assignment_id):
         save_attachments(request.user, assignment, files)
     except ValidationError as error:
         messages.error(request, error.messages[0])
-    # Production S3 storage raises botocore errors beyond OSError.
-    except Exception:  # pylint: disable=broad-exception-caught
+    except Exception:  # pylint: disable=broad-exception-caught  # S3 errors are not OSError
         messages.error(request, "Unable to upload files. Please try again.")
     else:
         messages.success(request, "Files attached successfully.")
@@ -428,8 +427,7 @@ def open_attachment(request, attachment_id):
         except Exception:
             stored_file.close()
             raise
-    # Storage backends raise provider-specific exceptions beyond OSError.
-    except Exception:  # pylint: disable=broad-exception-caught
+    except Exception:  # pylint: disable=broad-exception-caught  # S3 errors are not OSError
         logger.exception("Unable to open attachment %s", attachment_id)
         messages.error(request, "Unable to open file. Please try again.")
         return redirect("assignment_list")

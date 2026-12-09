@@ -1,6 +1,4 @@
 """Upload contract: student-owned batches are validated and saved atomically."""
-# Django creates managers dynamically; app imports resolve through pytest's pythonpath.
-# pylint: disable=no-member,import-error
 
 from datetime import datetime, timezone
 from importlib import import_module
@@ -220,8 +218,8 @@ class AttachmentUploadTests(MediaRootTestCase):
 
     def test_second_storage_failure_removes_first_file_and_all_rows(self):
         """A partially written batch rolls back its rows and removes its stored bytes."""
-        # FileField's public metadata API is exposed as Django's conventional _meta.
-        storage = StudyFile._meta.get_field("file").storage  # pylint: disable=protected-access
+        # pylint: disable-next=protected-access  # _meta is Django's public model metadata API
+        storage = StudyFile._meta.get_field("file").storage
         real_save = storage.save
         written = []
 
