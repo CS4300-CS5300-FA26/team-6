@@ -8,8 +8,6 @@ progress are not checked: changing the plan cannot help them.
 
 from django.utils import timezone
 
-# study_plan has no __init__.py, so pylint cannot resolve these app imports.
-# pylint: disable=import-error
 from study_plan.availability_windows import prepare_availability_windows
 from study_plan.models import StudyPlan, StudySession
 
@@ -28,7 +26,7 @@ def out_of_date_reasons(user, now):
     """
     windows = prepare_availability_windows(user, now=now)
     sessions = (
-        StudySession.objects.filter(plan__user=user, start__gte=now)  # pylint: disable=no-member
+        StudySession.objects.filter(plan__user=user, start__gte=now)
         .select_related("plan", "assignment")
         .order_by("start")
     )
@@ -58,7 +56,7 @@ def discard_out_of_date_plans(user, now, shown_plan_ids):
     shown = set(shown_plan_ids)
     stale = [plan.pk for plan in out_of_date_reasons(user, now) if str(plan.pk) in shown]
     # Filtering by user again means a mistake above can never reach another student's plans.
-    _, deleted = StudyPlan.objects.filter(  # pylint: disable=no-member
+    _, deleted = StudyPlan.objects.filter(
         user=user, pk__in=stale
     ).delete()
     return deleted.get("study_plan.StudyPlan", 0)  # the total also counts cascaded sessions

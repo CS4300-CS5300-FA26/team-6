@@ -83,7 +83,7 @@ def fake_canvas_api(settings):
     class Handler(BaseHTTPRequestHandler):
         """Return Canvas-shaped course, identity, and authentication responses."""
 
-        def do_GET(self):  # pylint: disable=invalid-name
+        def do_GET(self):  # pylint: disable=invalid-name  # name required by http.server
             """Authenticate the bearer token before returning any Canvas data."""
             authorized = (
                 self.headers.get("Authorization") == f"Bearer {VALID_TOKEN}"
@@ -110,7 +110,8 @@ def fake_canvas_api(settings):
             self.end_headers()
             self.wfile.write(body)
 
-        def log_message(self, format, *args):  # pylint: disable=redefined-builtin
+        # pylint: disable-next=redefined-builtin  # matches the BaseHTTPRequestHandler signature
+        def log_message(self, format, *args):
             """Keep fake-server request logs out of test output."""
 
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:

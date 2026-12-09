@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from courses.current import is_current  # pylint: disable=import-error
+from courses.current import is_current
 
 NOW = datetime(2026, 10, 31, 12, 0, tzinfo=timezone.utc)
 

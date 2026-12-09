@@ -101,7 +101,7 @@ def without(intervals, cut):
 def periods_by_day(user, days):
     """Each day's (start, end) minutes for the user, in one query."""
     by_day = defaultdict(list)
-    rows = Availability.objects.filter(  # pylint: disable=no-member
+    rows = Availability.objects.filter(
         user=user, date__in=days
     ).values_list("date", "start_time", "end_time")
     for day, start, end in rows:
@@ -170,8 +170,8 @@ def save_week(user, today, values):
             wanted = merge(kept + submitted[day])
             if wanted == current:
                 continue  # leave the day's rows (and their ids) alone
-            Availability.objects.filter(user=user, date=day).delete()  # pylint: disable=no-member
-            Availability.objects.bulk_create([  # pylint: disable=no-member
+            Availability.objects.filter(user=user, date=day).delete()
+            Availability.objects.bulk_create([
                 Availability(user=user, date=day, start_time=clock_at(s), end_time=clock_at(e))
                 for s, e in wanted
             ])

@@ -1,5 +1,7 @@
 """Behavior steps for the current course list."""
-# pylint: disable=import-error,missing-function-docstring,not-callable,duplicate-code
+# pylint: disable=not-callable  # behave sets given/when/then at import; pylint sees placeholders
+# pylint: disable=missing-function-docstring  # each step's decorator sentence documents it
+# pylint: disable=duplicate-code  # course fixtures and Canvas setup repeat tests and other steps
 
 from unittest.mock import Mock, patch
 
@@ -225,6 +227,16 @@ def step_syllabus_text(context):
 @then("the script does not run")
 def step_script_removed(context):
     assert "alert(" not in page(context)  # the sidebar has its own <script>, so check the payload
+
+
+@then("my browser is told to run only scripts that Canvas+ serves itself")
+def step_csp_blocks_inline_script(context):
+    policy = context.response.headers["Content-Security-Policy"]
+    assert "default-src 'self'" in policy
+    assert "script-src" not in policy
+    assert "unsafe-inline" not in policy and "unsafe-eval" not in policy
+    scripts = BeautifulSoup(page(context), "html.parser").find_all("script")
+    assert scripts and all(script.get("src") for script in scripts)
 
 
 # Issue #137: Course Hub tabs, cache reuse and the Option A upcoming list.

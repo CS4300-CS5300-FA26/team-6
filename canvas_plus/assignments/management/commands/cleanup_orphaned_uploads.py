@@ -32,9 +32,8 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         """Walk study_files/ and delete confirmed orphans older than ORPHAN_GRACE_PERIOD."""
-        # Django supplies model managers dynamically.
         referenced = set(
-            StudyFile.objects.exclude(file="").values_list("file", flat=True)  # pylint: disable=no-member
+            StudyFile.objects.exclude(file="").values_list("file", flat=True)
         )
         cutoff = timezone.now() - ORPHAN_GRACE_PERIOD
         removed = 0

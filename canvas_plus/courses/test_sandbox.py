@@ -1,7 +1,7 @@
 """Unit tests for the grade sandbox's math, checked against hand-worked Canvas grades."""
 import pytest
 
-from courses.sandbox import (  # pylint: disable=import-error
+from courses.sandbox import (
     SandboxCategory,
     SandboxRow,
     sandbox_grade,

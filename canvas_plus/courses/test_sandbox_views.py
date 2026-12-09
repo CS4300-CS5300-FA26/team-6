@@ -1,4 +1,5 @@
 """Integration tests for the grade sandbox page."""
+import json
 from unittest.mock import patch
 
 import pytest
@@ -6,7 +7,6 @@ from bs4 import BeautifulSoup
 from django.core.cache import cache
 from django.urls import reverse
 
-# pylint: disable=import-error
 from accounts.canvas_client import CanvasAPIError, CanvasAuthenticationError
 from courses.tests import CURRENT_COURSE, ConnectedStudentTestCase
 
@@ -341,6 +341,12 @@ class GradeSandboxRecalculationTests(SandboxTestCase):
         self.assertIsNone(midterm.get("name"))
         self.assertIsNotNone(page.find("script", src=lambda src: src and
                                        src.endswith("js/htmx.min.js")))
+        config_meta = page.head.find("meta", attrs={"name": "htmx-config"})
+        self.assertIsNotNone(config_meta, "No htmx-config meta tag in <head>")
+        self.assertEqual(
+            json.loads(config_meta["content"]),
+            {"includeIndicatorStyles": False, "allowEval": False},
+        )
 
     def test_big_course_still_recalculates(self, _list_courses):
         """A course with 300 assignments stays well under Django's limit on form fields."""

@@ -1,9 +1,5 @@
 """Migration tests for case-insensitive unique usernames on auth_user (#177)."""
 
-# Django wires managers (objects) at runtime; this project lints without
-# pylint-django, so pylint cannot infer those members.
-# pylint: disable=no-member
-
 import pytest
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, connection, transaction

@@ -1,9 +1,5 @@
 """Unit tests for the user-owned assignment, study file, and attachment models (#42)."""
 
-# Django wires managers (objects) and related-field attributes at runtime; this
-# project lints without pylint-django, so pylint cannot infer those members.
-# pylint: disable=no-member
-
 import shutil
 import tempfile
 from pathlib import Path
@@ -15,7 +11,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError, transaction
 from django.test import TestCase, override_settings
 
-from assignments.models import Assignment, Attachment, StudyFile  # pylint: disable=import-error
+from assignments.models import Assignment, Attachment, StudyFile
 
 PASSWORD = "Correct-Pass-123"
 FILE_CONTENT = b"tiny study file"

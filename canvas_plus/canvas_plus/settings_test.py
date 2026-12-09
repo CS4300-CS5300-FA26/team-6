@@ -1,7 +1,8 @@
 """Django Settings Used specifically for testing."""
 
-# import normal Django settings
-from .settings import * #pylint: disable=wildcard-import,unused-wildcard-import
+# Test settings start from every production setting, then override a few below.
+# pylint: disable-next=wildcard-import,unused-wildcard-import  # Django settings override pattern
+from .settings import *
 from . import settings as base_settings
 
 #Copy normal installed apps and add behave-django.
@@ -38,3 +39,7 @@ SECURE_SSL_REDIRECT = False
 SESSION_COOKIE_SECURE = False
 CSRF_COOKIE_SECURE = False
 SECURE_HSTS_SECONDS = 0
+
+# Enforce the default CSP in tests even if a local .env enables DJANGO_CSP_REPORT_ONLY.
+SECURE_CSP = base_settings.CONTENT_SECURITY_POLICY
+SECURE_CSP_REPORT_ONLY = {}

@@ -1,7 +1,7 @@
 """Unit tests for making Canvas syllabus HTML safe to show."""
 import pytest
 
-from courses.syllabus import clean_syllabus  # pylint: disable=import-error
+from courses.syllabus import clean_syllabus
 
 CANVAS = "https://canvas.example.edu"
 

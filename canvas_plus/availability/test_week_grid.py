@@ -10,8 +10,7 @@ The module's interface, which these tests define:
 Everything takes today as an argument, so no test depends on the real date. Today
 is Wednesday, November 18, 2020, the same as availability_grid.feature.
 """
-# Test names say what each test checks, so they carry no docstrings.
-# pylint: disable=missing-function-docstring
+# pylint: disable=missing-function-docstring  # test names say what each test checks
 
 from datetime import date, time
 

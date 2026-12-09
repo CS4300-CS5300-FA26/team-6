@@ -4,7 +4,6 @@ from unittest.mock import patch
 import pytest
 from bs4 import BeautifulSoup
 
-# pylint: disable=import-error
 from courses.test_sandbox_views import SandboxTestCase, canvas_assignment
 from courses.tests import CURRENT_COURSE
 
@@ -579,7 +578,7 @@ class OneClickAtATimeTests(AdjustSandboxTestCase):
         form = BeautifulSoup(self.client.get(self.url).content, "html.parser").find(
             "form", id="sandbox-form")
 
-        self.assertEqual(form.get("hx-trigger"), "input[target.type=='range'] delay:150ms")
+        self.assertEqual(form.get("hx-trigger"), "input target:input[type=range] delay:150ms")
 
     def test_every_click_greys_out_every_button_until_it_finishes(self, _list_courses):
         """A double-click or a fast second click can't send a second change mid-request."""

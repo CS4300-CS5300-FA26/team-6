@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from assignments.priority import priority  # pylint: disable=import-error
+from assignments.priority import priority
 
 NOW = datetime(2026, 10, 22, 12, 0, tzinfo=timezone.utc)
 
