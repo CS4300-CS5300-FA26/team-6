@@ -32,6 +32,11 @@ Feature: Course page with syllabus
     Then I see the syllabus text
     And the script does not run
 
+  Scenario: Browser refuses inline script on the course page
+    Given a course syllabus in Canvas contains a script
+    When I open that course
+    Then my browser is told to run only scripts that Canvas+ serves itself
+
   Scenario Outline: Course page can't be shown
     Given <situation>
     When I open that course

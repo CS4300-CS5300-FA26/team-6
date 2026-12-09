@@ -39,3 +39,7 @@ SECURE_SSL_REDIRECT = False
 SESSION_COOKIE_SECURE = False
 CSRF_COOKIE_SECURE = False
 SECURE_HSTS_SECONDS = 0
+
+# Enforce the default CSP in tests even if a local .env enables DJANGO_CSP_REPORT_ONLY.
+SECURE_CSP = base_settings.CONTENT_SECURITY_POLICY
+SECURE_CSP_REPORT_ONLY = {}
