@@ -1,7 +1,7 @@
 """Views for account creation, sign in, and sign out."""
 from django.conf import settings
 from django.contrib import messages
-from django.contrib.auth import login, logout, update_session_auth_hash
+from django.contrib.auth import get_user_model, login, logout, update_session_auth_hash
 from django.contrib.auth.hashers import make_password
 from django.db import IntegrityError, transaction
 from django.utils.http import url_has_allowed_host_and_scheme
@@ -177,21 +177,37 @@ def settings_view(request):
     })
 
 
+def _lock_user_row(user):
+    """Hold the user's row until commit so a password change and a deletion cannot overlap."""
+    get_user_model().objects.select_for_update().filter(pk=user.pk).first()
+
+
 @sensitive_post_parameters()
 @never_cache
 @login_required
 def password_change_view(request):
     """Change the password, keep this session, and sign out every other session."""
-    form = AccountPasswordChangeForm(
-        request, request.POST if request.method == "POST" else None
-    )
-    if request.method == "POST" and form.is_valid():
-        user = form.save()
-        # The new password hash invalidates other sessions; keep this one signed in.
-        update_session_auth_hash(request, user)
-        messages.success(request, "Your password was changed. Other devices were signed out.")
-        return redirect("settings")
-    return render(request, "accounts/password_change.html", {"form": form})
+    if request.method != "POST":
+        form = AccountPasswordChangeForm(request)
+        return render(request, "accounts/password_change.html", {"form": form})
+
+    with transaction.atomic():
+        _lock_user_row(request.user)
+        form = AccountPasswordChangeForm(request, request.POST)
+        if not form.is_valid():
+            return render(request, "accounts/password_change.html", {"form": form})
+        user = form.save(commit=False)
+        # An update, never an insert: save() would recreate a row a deletion just removed.
+        updated = get_user_model().objects.filter(pk=user.pk).update(password=user.password)
+
+    if not updated:
+        logout(request)
+        messages.info(request, "Your account was deleted.")
+        return redirect("login")
+    # The new password hash invalidates other sessions; keep this one signed in.
+    update_session_auth_hash(request, user)
+    messages.success(request, "Your password was changed. Other devices were signed out.")
+    return redirect("settings")
 
 
 @never_cache
@@ -216,19 +232,23 @@ def disconnect_canvas_view(request):
 @login_required
 def delete_account_view(request):
     """Confirm with the current password, then delete the account and everything it owns."""
-    form = DeleteAccountForm(
-        request, request.POST if request.method == "POST" else None
-    )
-    if request.method == "POST" and form.is_valid():
+    if request.method != "POST":
+        form = DeleteAccountForm(request)
+        return render(request, "accounts/delete_account.html", {"form": form})
+
+    with transaction.atomic():
+        # Check the password under the row lock so a password change cannot slip in between.
+        _lock_user_row(request.user)
+        form = DeleteAccountForm(request, request.POST)
+        if not form.is_valid():
+            return render(request, "accounts/delete_account.html", {"form": form})
         user = request.user
-        with transaction.atomic():
-            # Cascades remove every owned row; stored uploads are deleted after commit.
-            AccessLog.objects.filter(username=user.get_username()).delete()
-            user.delete()
-        logout(request)
-        messages.info(request, "Your account and stored files were deleted.")
-        return redirect("login")
-    return render(request, "accounts/delete_account.html", {"form": form})
+        # Cascades remove every owned row; stored uploads are deleted after commit.
+        AccessLog.objects.filter(username=user.get_username()).delete()
+        user.delete()
+    logout(request)
+    messages.info(request, "Your account and stored files were deleted.")
+    return redirect("login")
 
 
 @require_POST

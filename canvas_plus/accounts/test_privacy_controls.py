@@ -1,6 +1,7 @@
 """Issue #185: change password, disconnect Canvas, and delete the account (pentest I9)."""
 
 from pathlib import Path
+from unittest import mock
 
 import pytest
 from axes.models import AccessAttempt, AccessFailureLog, AccessLog
@@ -10,6 +11,7 @@ from django.core.files.storage import default_storage
 from django.test import Client, override_settings
 from django.urls import reverse
 
+from accounts import forms as account_forms
 from accounts.models import CanvasConnection
 from assignments.models import Assignment, Attachment, StudyFile
 from assignments.test_models import MediaRootTestCase, upload
@@ -98,6 +100,29 @@ class PasswordChangeTests(_PrivacyControlTestCase):
         self.assertContains(response, "This password is too common.")
         self.user.refresh_from_db()
         self.assertTrue(self.user.check_password(PASSWORD))
+
+    def test_password_change_cannot_restore_an_account_deleted_mid_request(self):
+        """A deletion that commits after the password check is not undone by the password write."""
+        real_check = account_forms.confirm_current_password
+        user_pk = self.user.pk
+
+        def check_then_lose_the_race(request, password):
+            result = real_check(request, password)
+            # The overlapping deletion request commits right after this check passes.
+            get_user_model().objects.filter(pk=user_pk).delete()
+            return result
+
+        with mock.patch.object(
+            account_forms, "confirm_current_password", side_effect=check_then_lose_the_race
+        ):
+            response = self.csrf_post(self.client, reverse("password_change"), {
+                "old_password": PASSWORD,
+                "new_password1": NEW_PASSWORD,
+                "new_password2": NEW_PASSWORD,
+            })
+
+        self.assertRedirects(response, reverse("login"), fetch_redirect_response=False)
+        self.assertFalse(get_user_model().objects.filter(pk=user_pk).exists())
 
     def test_password_change_rejects_wrong_current_password(self):
         """A wrong current password leaves the password unchanged and masks Axes post_data."""
