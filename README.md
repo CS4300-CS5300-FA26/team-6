@@ -42,6 +42,7 @@ team-6/
 │   │   ├── signals.py                  # Deletes a removed file's stored bytes after commit
 │   │   ├── sync.py
 │   │   ├── uploads.py                  # Upload size and per-user quota checks, save, remove
+│   │   ├── usage_budget.py             # Per-user AI and Canvas call budgets (docs/usage-budgets.md)
 │   │   ├── test_assignment_search.py
 │   │   ├── tests.py
 │   │   ├── urls.py
@@ -557,6 +558,10 @@ Joshua Douglas used Claude Code (Claude Opus 5.5) to implement the pentest repor
 #### Pylint suppression review (issue 187)
 
 Joshua Douglas used Claude Code (Claude Opus 5.5) to review every pylint suppression in the project. Claude Code found that the import-error suppressions came from pylint not seeing canvas_plus/ as a source root, fixed that in the pylint config, removed the suppressions pylint reported as no longer needed, fixed the ones that had a clean fix, added an inline reason to the rest, and added a test plus a lint gate so suppressions without a reason or that are no longer needed fail CI. Gemini 4 Neon (via Antigravity) reviewed the branch and removed a few more suppressions (a migration's unused-argument disables and a duplicate-code disable in the assignments tests), corrected two inaccurate reasons, and tightened the suppression test. Claude Code checked those edits and re-ran pytest, Behave, and pylint with the CI settings before the PR was opened.
+
+#### Per-user AI and Canvas budgets (issue 182)
+
+Joshua Douglas used Claude Code (Claude Opus 5.5) to implement the pentest report's recommended fix for finding I6: the existing effort-estimate quota was generalised into one per-user budget with a daily AI cap that also covers study plan generation, and an hourly Canvas budget for Canvas page loads, file fetches, and token checks. Claude Code wrote the pytest and Behave tests, flip-checked them by turning off each budget check on purpose, and updated the docs. Gemini 4 Neon (via Antigravity) reviewed the branch against the issue's acceptance criteria and the report finding before the PR was opened.
 
 ### Administrative Access Security
 

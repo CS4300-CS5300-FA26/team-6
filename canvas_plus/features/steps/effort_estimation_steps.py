@@ -23,7 +23,8 @@ from study_plan.schema import EffortEstimate
 from django.contrib.auth import get_user_model
 from django.db import DatabaseError
 from django.utils import timezone
-from assignments.models import Assignment, EffortEstimateAICall
+from assignments.models import Assignment, ProviderCall
+from assignments.usage_budget import AI, BUDGETS
 from django.urls import reverse
 from django.test import Client
 
@@ -542,16 +543,16 @@ def step_manual_form_available(context):
     assert b"Save Estimate" in context.response.content
 
 
-@given("a signed-in student who has used 20 automatic estimation calls")
+@given("a signed-in student who has used their whole AI budget")
 def step_quota_exhausted(context):
     context.user = get_user_model().objects.create_user(
         username=f"behave-quota-{get_user_model().objects.count()}",
     )
     context.client = Client()
     context.client.force_login(context.user)
-    EffortEstimateAICall.objects.bulk_create([
-        EffortEstimateAICall(user=context.user)
-        for _ in range(20)
+    ProviderCall.objects.bulk_create([
+        ProviderCall(user=context.user)
+        for _ in range(BUDGETS[AI][0])
     ])
 
 
@@ -574,19 +575,19 @@ def step_quota_limit_visible(context):
 
 @when("the student opens the effort estimate page while the quota store is unavailable")
 def step_open_effort_page_with_unavailable_quota_store(context):
-    with patch.object(EffortEstimateAICall.objects, "filter", side_effect=DatabaseError):
+    with patch.object(ProviderCall.objects, "filter", side_effect=DatabaseError):
         step_open_effort_estimate_page(context)
 
 
 @when("the student requests an automatic estimate while the quota store is unavailable")
 def step_automatic_request_with_unavailable_quota_store(context):
-    with patch.object(EffortEstimateAICall.objects, "filter", side_effect=DatabaseError):
+    with patch.object(ProviderCall.objects, "filter", side_effect=DatabaseError):
         step_explicit_automatic_request(context)
 
 
 @when("the student submits a manual estimate of 60 minutes while the quota store is unavailable")
 def step_manual_request_with_unavailable_quota_store(context):
-    with patch.object(EffortEstimateAICall.objects, "filter", side_effect=DatabaseError):
+    with patch.object(ProviderCall.objects, "filter", side_effect=DatabaseError):
         step_explicit_manual_estimate(context)
 
 

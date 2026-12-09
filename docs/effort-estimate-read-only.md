@@ -27,8 +27,8 @@ If an eligible inference returns no result or a handled AI inference error occur
 
 ## Automatic-estimation quota
 
-Automatic estimation is limited to 20 attempted inference calls per user in a rolling 60-minute window. The limit is backed by database rows in `EffortEstimateAICall`, with one row reserved for each eligible inference attempt, including attempts that end in a handled AI error or no result. Ineligible requests, quota-rejected requests, and requests blocked by quota-store failures do not call inference or reserve a row.
+Automatic estimation uses the shared per-user AI budget: 50 attempted inference calls per user in a rolling 24-hour window, shared with study plan generation. See [Per-user AI and Canvas budgets](usage-budgets.md). The limit is backed by `ProviderCall` rows of kind `ai`, with one row reserved for each eligible inference attempt, including attempts that end in a handled AI error or no result. Ineligible requests, budget-rejected requests, and requests blocked by budget-store failures do not call inference or reserve a row.
 
-Expired rows are removed before quota enforcement. The 21st eligible attempt is rejected, makes no AI call, and makes no assignment or estimate change. Database quota persistence or enforcement failures fail closed and prevent inference.
+Expired rows are removed before the budget is checked. The 51st eligible attempt in 24 hours is rejected, makes no AI call, and makes no assignment or estimate change. Database budget persistence or enforcement failures fail closed and prevent inference.
 
-The page disables “Estimate for me” and displays a limit notice when the database-backed quota is reached. Manual estimate saving remains available.
+The page disables “Estimate for me” and displays a limit notice, including when the next call frees up, when the budget is reached. Manual estimate saving remains available.

@@ -7,9 +7,14 @@ from django.db import transaction
 from ai_inference import infer
 from ai_inference.exceptions import AIInferenceError
 from assignments.models import Assignment
-from study_plan.effort_estimation import estimate_and_save_assignment_effort
+from assignments.usage_budget import AI, reserve_or_explain
+from study_plan.effort_estimation import (
+    estimate_and_save_assignment_effort,
+    is_eligible_for_automatic_estimate,
+)
 from study_plan.availability_windows import prepare_availability_windows
 from study_plan.exceptions import (
+    AIBudgetExceededError,
     EmptyAssignmentSelectionError,
     InaccessibleAssignmentError,
     NoEligibleAssignmentsError,
@@ -58,7 +63,7 @@ def generate_plan(user, assignment_ids, allow_late=False):
             "One or more selected assignments are inaccessible."
         )
 
-    _estimate_missing_effort(assignments)
+    _estimate_missing_effort(user, assignments)
     eligible_assignments, notices = _filter_eligible_assignments(assignments)
 
     if not eligible_assignments:
@@ -89,7 +94,7 @@ def generate_plan(user, assignment_ids, allow_late=False):
         assignments=eligible_assignments,
         allow_late=allow_late,
     )
-    proposal = _request_valid_proposal(system_prompt, content, validation_context)
+    proposal = _request_valid_proposal(user, system_prompt, content, validation_context)
     notices.extend(proposal.notices)
     notices.extend(_remaining_effort_notices(proposal, eligible_assignments))
     with transaction.atomic():
@@ -109,12 +114,24 @@ def generate_plan(user, assignment_ids, allow_late=False):
     return persisted_plan
 
 
-def _estimate_missing_effort(assignments):
+def _reserve_ai_call(user):
+    """Count one inference against the user's AI budget, or stop before sending it."""
+    refusal = reserve_or_explain(user, AI)
+    if refusal:
+        raise AIBudgetExceededError(refusal)
+
+
+def _estimate_missing_effort(user, assignments):
     """Estimate missing effort without replacing saved positive estimates."""
     for assignment in assignments:
         estimate = getattr(assignment, "estimated_effort_minutes", None)
         if isinstance(estimate, int) and not isinstance(estimate, bool) and estimate > 0:
             continue
+        if not is_eligible_for_automatic_estimate(
+            assignment.title, assignment.due_date, assignment.description,
+        ):
+            continue  # nothing would be sent to the provider, so nothing to count
+        _reserve_ai_call(user)
         try:
             estimate_and_save_assignment_effort(
                 assignment,
@@ -141,9 +158,10 @@ def _filter_eligible_assignments(assignments):
     return eligible_assignments, notices
 
 
-def _request_valid_proposal(system_prompt, content, validation_context):
+def _request_valid_proposal(user, system_prompt, content, validation_context):
     """Retry inference once when it fails or returns an invalid proposal."""
     for attempt in range(GENERATE_ATTEMPTS):
+        _reserve_ai_call(user)
         try:
             proposal = infer(system_prompt, content, StudyPlanResponse)
             _validate_proposal(proposal, validation_context)

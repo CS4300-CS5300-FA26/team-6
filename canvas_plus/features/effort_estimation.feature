@@ -63,7 +63,7 @@ Feature: Assignment effort estimation
     And the manual effort estimate form should remain available
 
   Scenario: User reaches the automatic estimation quota
-    Given a signed-in student who has used 20 automatic estimation calls
+    Given a signed-in student who has used their whole AI budget
     And a Canvas assignment with no saved local effort data
     When the student submits an explicit automatic estimate request
     Then the automatic estimate should not be called
