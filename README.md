@@ -42,6 +42,7 @@ team-6/
 │   │   ├── signals.py                  # Deletes a removed file's stored bytes after commit
 │   │   ├── sync.py
 │   │   ├── uploads.py                  # Upload size and per-user quota checks, save, remove
+│   │   ├── usage_budget.py             # Per-user AI and Canvas call budgets (docs/usage-budgets.md)
 │   │   ├── test_assignment_search.py
 │   │   ├── tests.py
 │   │   ├── urls.py
@@ -569,6 +570,10 @@ Joshua Douglas used Claude Code (Claude Opus 5.5) to review every pylint suppres
 #### Account and Canvas privacy controls (issue 185)
 
 Joshua Douglas used Claude Code (Claude Opus 5.5) to implement the pentest report's recommended fix for item I9: password change with the login rate limit and session policy applied, a Canvas disconnect that deletes the saved connection, account deletion with stored file cleanup, the pytest and Behave tests, and the retention documentation. Claude Code flip-checked the tests by removing the session hash update, the rate-limited password check, and the sign-in log cleanup on purpose; each break was caught. Gemini 4 Neon (via Antigravity) reviewed the branch and found that wrong current-password attempts stored the password fields unmasked in the Axes attempt log, then added the masking setting, more failure-path tests, and corrections to the retention table. Claude Code checked each of those edits, confirmed the new masking test fails without the setting, and ran pytest, Behave, and pylint with the CI settings before the PR was opened.
+
+#### Per-user AI and Canvas budgets (issue 182)
+
+Joshua Douglas used Claude Code (Claude Opus 5.5) to implement the pentest report's recommended fix for finding I6: the existing effort-estimate quota was generalised into one per-user budget with a daily AI cap that also covers study plan generation, and an hourly Canvas budget for Canvas page loads, file fetches, and token checks. Claude Code wrote the pytest and Behave tests, flip-checked them by turning off each budget check on purpose, and updated the docs. Gemini 4 Neon (via Antigravity) reviewed the branch against the issue's acceptance criteria and the report finding before the PR was opened.
 
 ### Administrative Access Security
 

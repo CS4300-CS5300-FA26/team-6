@@ -15,6 +15,7 @@ from django.views.decorators.debug import sensitive_post_parameters, sensitive_v
 
 from axes.models import AccessLog
 
+from assignments.usage_budget import CANVAS, reserve_or_explain
 from calendar_feed.models import CalendarSubscription
 from calendar_feed.services import issue_subscription
 
@@ -142,6 +143,9 @@ def settings_view(request):
         token = form.cleaned_data["token"]
 
         try:
+            refusal = reserve_or_explain(request.user, CANVAS)
+            if refusal:
+                raise CanvasAPIError(refusal)  # shown like any other Canvas failure
             courses = list_courses(token)
             candidate = connection or CanvasConnection(user=request.user)
             candidate.set_token(token)

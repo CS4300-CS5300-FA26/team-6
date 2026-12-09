@@ -23,3 +23,7 @@ class NoUsableAvailabilityError(StudyPlanError):
 
 class StudyPlanRetriesExhaustedError(StudyPlanError):
     """The planner could not obtain a valid plan after retrying inference."""
+
+
+class AIBudgetExceededError(StudyPlanError):
+    """The user's AI budget is used up, so no further inference is sent."""
