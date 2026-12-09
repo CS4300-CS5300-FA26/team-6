@@ -3,6 +3,11 @@
 
 {% block title %}{% if course %}{{ course.name }} Grade Simulator{% else %}Grade Simulator{% endif %}{% endblock %}
 
+{% block extra_head %}
+  {# htmx would otherwise inject inline indicator styles and allow Function() evaluation, both blocked by the CSP. #}
+  <meta name="htmx-config" content='{"includeIndicatorStyles": false, "allowEval": false}'>
+{% endblock %}
+
 {% block content %}
   {% if not_found %}
     <p><a class="button-secondary" href="{% url 'course_list' %}">← All courses</a></p>

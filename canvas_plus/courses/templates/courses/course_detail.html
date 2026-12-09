@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load scores %}
+{% load scores static %}
 
 {% block title %}{% if course %}{{ course.name }}{% else %}Course{% endif %}{% endblock %}
 
@@ -64,6 +64,7 @@
       {# safe only because clean_syllabus ran it through nh3's allowlist first; #}
       {# embed_file_viewers then adds only our own escaped viewer markup #}
       <div class="syllabus">{{ syllabus|safe }}</div>
+      <script src="{% static 'js/file_viewer.js' %}" defer></script>
     {% else %}
       <p>No syllabus posted in Canvas for this course</p>
     {% endif %}
