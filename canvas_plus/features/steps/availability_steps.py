@@ -1,7 +1,6 @@
 """Behave step definitions for student availability acceptance tests."""
 
-# disable false-positive pylint error
-# pylint: disable=not-callable
+# pylint: disable=not-callable  # behave sets given/when/then at import; pylint sees placeholders
 
 # Imports needed for tests and file functionality.
 from datetime import time, timedelta
@@ -10,7 +9,7 @@ from django.contrib.auth import get_user_model
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
-from availability.models import Availability  # pylint: disable=import-error
+from availability.models import Availability
 
 
 @given("I am logged in as a student")

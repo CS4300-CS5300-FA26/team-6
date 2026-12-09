@@ -164,6 +164,20 @@ finally:
     delete_uploaded_files(content)
 ```
 
+## Pylint suppressions
+
+Run `pylint --fail-under=8.0 .` from the repository root, the same as CI. Fix a warning
+before reaching for a `# pylint: disable`. When a disable is the right call (a framework
+convention or something pylint cannot infer), put the reason on the same line:
+
+```python
+class Meta:  # pylint: disable=too-few-public-methods  # Django Meta is config, not behavior
+```
+
+Use `disable-next` on the line above when the reason does not fit. A test fails on any
+disable without a reason, and the lint step fails on a disable that no longer hides
+anything (`useless-suppression`).
+
 ## Validate GitHub Actions locally
 
 Use [actionlint](https://github.com/rhysd/actionlint) to check workflow syntax and configuration. After installing it, run this from the repository root:

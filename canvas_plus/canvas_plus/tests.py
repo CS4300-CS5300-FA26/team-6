@@ -8,7 +8,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from assignments.models import Assignment  # pylint: disable=import-error
+from assignments.models import Assignment
 
 # Where logged-in users start. Update this when the dashboard replaces it.
 LOGGED_IN_HOME = reverse("assignment_list")

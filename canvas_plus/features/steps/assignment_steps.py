@@ -1,5 +1,7 @@
 """Behavior steps for upcoming coursework on the logged-in home page."""
-# pylint: disable=import-error,missing-function-docstring,not-callable,duplicate-code
+# pylint: disable=not-callable  # behave sets given/when/then at import; pylint sees placeholders
+# pylint: disable=missing-function-docstring  # each step's decorator sentence documents it
+# pylint: disable=duplicate-code  # Canvas settings setup repeats other step modules
 
 from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock, patch

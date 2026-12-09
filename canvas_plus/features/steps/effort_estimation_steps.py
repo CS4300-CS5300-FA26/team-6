@@ -1,8 +1,6 @@
 """Behave step definitions for assignment effort estimation."""
 
-# Pylint can misread Behave's dynamically created decorators,
-# so disable that specific false-positive for this file.
-# pylint: disable=not-callable
+# pylint: disable=not-callable  # behave sets given/when/then at import; pylint sees placeholders
 
 # Import Python's datetime type for assignment due-date test data.
 from datetime import datetime

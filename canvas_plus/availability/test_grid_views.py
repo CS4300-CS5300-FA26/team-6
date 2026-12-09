@@ -5,8 +5,7 @@ blocks as a "block" list, and redirects back to the Study Plan page
 (availability:list), whose context carries week_grid. Today is fixed at
 Wednesday, November 18, 2020, as in availability_grid.feature.
 """
-# Test names say what each test checks, so they carry no docstrings.
-# pylint: disable=missing-function-docstring,no-member
+# pylint: disable=missing-function-docstring  # test names say what each test checks
 
 from datetime import date, time
 from unittest.mock import patch

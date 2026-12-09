@@ -1,7 +1,6 @@
 """Acceptance steps for personal calendar feed journeys."""
 
-# Behave decorators are callable; pylint cannot infer their dynamic registration.
-# pylint: disable=not-callable,import-error,missing-function-docstring
+# pylint: disable=not-callable  # behave sets given/when/then at import; pylint sees placeholders
 
 import re
 from datetime import timedelta

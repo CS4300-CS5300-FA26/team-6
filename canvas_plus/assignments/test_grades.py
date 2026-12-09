@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from assignments.grades import recent_grades  # pylint: disable=import-error
+from assignments.grades import recent_grades
 
 NOW = datetime(2026, 10, 20, 12, 0, tzinfo=timezone.utc)
 

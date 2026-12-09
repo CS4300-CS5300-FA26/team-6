@@ -29,8 +29,7 @@ def _parse(value):
     return None if value is None else datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
-# Each keyword represents a separate Canvas enrollment/term fixture condition.
-# pylint: disable-next=too-many-arguments
+# pylint: disable-next=too-many-arguments  # each keyword is one Canvas enrollment/term condition
 def hub_course(course_id, code, name, *, ended=False, role="student", state="active"):
     """One element of GET /api/v1/courses?include[]=term, as a student sees it."""
     now = timezone.now()
@@ -317,8 +316,7 @@ def _response(data, status_code=200):
     return response
 
 
-# A fake HTTP service needs only the requests-compatible get entry point.
-# pylint: disable-next=too-few-public-methods
+# pylint: disable-next=too-few-public-methods  # a fake Canvas only needs requests' get()
 class HubCanvas:
     """Serve deterministic Canvas data, honoring the query filters our client sends."""
 

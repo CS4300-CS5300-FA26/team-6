@@ -59,9 +59,18 @@ ignore = [
     ".venv",
     "migrations"
     ]
+# Django apps import each other as top-level packages from canvas_plus/ (pytest uses the
+# same pythonpath), so pylint needs it as a source root to resolve those imports.
+source-roots = ["canvas_plus"]
 # nh3 is compiled (Rust); pylint must load it to see its functions.
 extension-pkg-allow-list = ["nh3"]
+# Fail the lint step if a pylint disable no longer hides anything (#187).
+fail-on = ["useless-suppression"]
+
+[tool.pylint."messages control"]
+enable = ["useless-suppression"]
 
 [tool.pylint.typecheck]
-generated-members = ["objects"]
+# Django adds these to every model class at runtime through its metaclass.
+generated-members = ["objects", "_meta"]
 

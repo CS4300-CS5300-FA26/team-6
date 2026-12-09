@@ -3,7 +3,6 @@ from datetime import datetime, timedelta, timezone as dt_timezone
 
 from django.test import SimpleTestCase, override_settings
 
-# pylint: disable=import-error
 from courses.upcoming import due_this_week, group_by_day
 
 # Wednesday, November 11, 2026 at 5:00 PM in America/Denver (MST, UTC-7).
