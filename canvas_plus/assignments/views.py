@@ -39,11 +39,14 @@ from .uploads import (
 )
 from .week import this_week_context
 from .forms import AssignmentSearchForm, EffortEstimateForm
-from .effort_estimation import (
-    AI_CALL_LIMIT,
-    EffortEstimationQuotaUnavailable,
-    ai_call_quota_status,
-    reserve_ai_call,
+from .usage_budget import (
+    AI,
+    CANVAS,
+    UsageBudgetUnavailable,
+    budget_message,
+    budget_status,
+    reserve_call,
+    reserve_or_explain,
 )
 from study_plan.effort_estimation import (
     estimate_and_save_assignment_effort,
@@ -123,6 +126,8 @@ def load_canvas_context(user, *, sync_all_assignments=False, load_upcoming=True)
         connection_missing = True
     elif not connection.is_valid:
         connection_expired = True
+    elif refusal := reserve_or_explain(user, CANVAS):
+        unavailable_message = refusal
     else:
         try:
             try:
@@ -570,8 +575,8 @@ def edit_effort_estimate(request, course_id, assignment_id):
 
         elif action == "automatic":
             try:
-                quota_reserved = reserve_ai_call(request.user)
-            except EffortEstimationQuotaUnavailable:
+                quota_reserved = reserve_call(request.user, AI)
+            except UsageBudgetUnavailable:
                 messages.error(
                     request,
                     "Automatic estimation is temporarily unavailable because "
@@ -651,7 +656,7 @@ def edit_effort_estimate(request, course_id, assignment_id):
             form = EffortEstimateForm()
 
     if quota_reached is None:
-        quota_reached, quota_status_unavailable = ai_call_quota_status(request.user)
+        quota_reached, quota_status_unavailable = budget_status(request.user, AI)
 
     # Display the manual effort-estimate form.
     return render(
@@ -662,6 +667,10 @@ def edit_effort_estimate(request, course_id, assignment_id):
             "assignment": canvas_assignment,
             "quota_reached": quota_reached,
             "quota_status_unavailable": quota_status_unavailable,
-            "ai_call_limit": AI_CALL_LIMIT,
+            "ai_budget_message": (
+                budget_message(request.user, AI)
+                if quota_reached and not quota_status_unavailable
+                else ""
+            ),
         },
     )
