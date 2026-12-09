@@ -275,6 +275,7 @@ class AccountDeletionTests(_PrivacyControlTestCase):
             "password": "wrong-once", "confirm": "on",
         })
         self.assertTrue(AccessFailureLog.objects.filter(username=self.user.username).exists())
+        self.assertTrue(AccessAttempt.objects.filter(username=self.user.username).exists())
 
         with self.captureOnCommitCallbacks(execute=True):
             response = self.csrf_post(self.client, reverse("delete_account"), {
@@ -283,6 +284,7 @@ class AccountDeletionTests(_PrivacyControlTestCase):
 
         self.assertRedirects(response, reverse("login"), fetch_redirect_response=False)
         self.assertTrue(AccessFailureLog.objects.filter(username=self.user.username).exists())
+        self.assertTrue(AccessAttempt.objects.filter(username=self.user.username).exists())
 
     def test_empty_post_with_csrf_header_shows_validation_errors(self):
         """An empty POST with X-CSRFToken still binds the form and shows required errors."""
