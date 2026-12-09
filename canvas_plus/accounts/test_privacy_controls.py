@@ -1,6 +1,4 @@
 """Issue #185: change password, disconnect Canvas, and delete the account (pentest I9)."""
-# Django supplies managers dynamically; pytest resolves application imports.
-# pylint: disable=no-member,import-error
 
 from pathlib import Path
 
