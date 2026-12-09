@@ -1,6 +1,4 @@
 """Overlapping weekly grid saves: the later save wins whole (PostgreSQL only)."""
-# Django supplies managers dynamically; pytest resolves application imports.
-# pylint: disable=no-member,import-error
 
 import threading
 import time as clock

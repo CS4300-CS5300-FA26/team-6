@@ -1,6 +1,4 @@
 """Simultaneous calendar URL rotations leave one working URL and no errors (PostgreSQL only)."""
-# Django supplies managers dynamically; pytest resolves application imports.
-# pylint: disable=no-member,import-error
 
 import threading
 from unittest.mock import patch
