@@ -18,6 +18,10 @@ Rotating replaces the subscription credential immediately, so the previous URL
 can no longer fetch the feed. A calendar client may continue to display events
 it downloaded earlier until it refreshes or removes its cached copy.
 
+If you rotate more than once at the same time (for example from two tabs), only
+the URL from the last rotation to finish works. See
+[Concurrent writes](concurrent-writes.md).
+
 ## Keep the URL private
 
 The URL contains a high-entropy bearer credential: anyone who has it can read
