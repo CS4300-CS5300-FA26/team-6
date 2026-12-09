@@ -320,6 +320,14 @@ downloaded events may remain visible until the app updates its copy. See the
 [calendar feed guide](docs/calendar-feed.md) for setup, credential handling, and
 retention details.
 
+## Account and Canvas privacy controls
+
+From **Settings**, signed-in students can change their password (other devices are
+signed out), disconnect Canvas (the saved encrypted token is deleted), and delete
+their account along with their uploaded files. Disconnect and deletion each ask for
+confirmation first. See the [privacy controls guide](docs/privacy-controls.md) for
+the session policy and what is kept after deletion.
+
 The [assignment model guide](docs/assignment-models.md) describes the user-owned
 assignment, reusable file, and attachment schema for #42, including migration
 preconditions and the contract for #49 estimates.
@@ -561,6 +569,10 @@ Joshua Douglas used Claude Code (Claude Opus 5.5) to implement the pentest repor
 #### Pylint suppression review (issue 187)
 
 Joshua Douglas used Claude Code (Claude Opus 5.5) to review every pylint suppression in the project. Claude Code found that the import-error suppressions came from pylint not seeing canvas_plus/ as a source root, fixed that in the pylint config, removed the suppressions pylint reported as no longer needed, fixed the ones that had a clean fix, added an inline reason to the rest, and added a test plus a lint gate so suppressions without a reason or that are no longer needed fail CI. Gemini 4 Neon (via Antigravity) reviewed the branch and removed a few more suppressions (a migration's unused-argument disables and a duplicate-code disable in the assignments tests), corrected two inaccurate reasons, and tightened the suppression test. Claude Code checked those edits and re-ran pytest, Behave, and pylint with the CI settings before the PR was opened.
+
+#### Account and Canvas privacy controls (issue 185)
+
+Joshua Douglas used Claude Code (Claude Opus 5.5) to implement the pentest report's recommended fix for item I9: password change with the login rate limit and session policy applied, a Canvas disconnect that deletes the saved connection, account deletion with stored file cleanup, the pytest and Behave tests, and the retention documentation. Claude Code flip-checked the tests by removing the session hash update, the rate-limited password check, and the sign-in log cleanup on purpose; each break was caught. Gemini 4 Neon (via Antigravity) reviewed the branch and found that wrong current-password attempts stored the password fields unmasked in the Axes attempt log, then added the masking setting, more failure-path tests, and corrections to the retention table. Claude Code checked each of those edits, confirmed the new masking test fails without the setting, and ran pytest, Behave, and pylint with the CI settings before the PR was opened.
 
 #### Per-user AI and Canvas budgets (issue 182)
 

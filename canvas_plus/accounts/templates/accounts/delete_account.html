@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+
+{% block title %}Delete account | Canvas+{% endblock %}
+
+{% block content %}
+  <section class="canvas-settings" aria-labelledby="delete-account-heading">
+    <h1 id="delete-account-heading">Delete your account?</h1>
+    <p>
+      This permanently deletes your Canvas+ account, saved Canvas connection, calendar
+      subscription, assignments, study plans, availability, and uploaded files. It cannot be undone.
+    </p>
+    <p class="token-help">
+      To revoke your Canvas token in Canvas too, delete it under Account, Settings, Approved Integrations.
+    </p>
+    <form method="post" action="{% url 'delete_account' %}">
+      {% csrf_token %}
+      {{ form.non_field_errors }}
+      {{ form.password.errors }}
+      <p>
+        <label for="{{ form.password.id_for_label }}">{{ form.password.label }}</label>
+        {{ form.password }}
+      </p>
+      {{ form.confirm.errors }}
+      <p>
+        <label class="confirm-check" for="{{ form.confirm.id_for_label }}">
+          {{ form.confirm }} {{ form.confirm.label }}
+        </label>
+      </p>
+      <button type="submit" class="button-danger">Delete my account</button>
+    </form>
+  </section>
+
+  <p><a class="button-secondary" href="{% url 'settings' %}">Cancel</a></p>
+{% endblock %}

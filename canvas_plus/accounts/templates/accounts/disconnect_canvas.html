@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+
+{% block title %}Disconnect Canvas | Canvas+{% endblock %}
+
+{% block content %}
+  <section class="canvas-settings" aria-labelledby="disconnect-heading">
+    <h1 id="disconnect-heading">Disconnect Canvas?</h1>
+    {% if canvas_saved %}
+      <p>
+        Canvas+ will delete your saved Canvas connection and encrypted token. Courses,
+        grades, and new assignments will not load until you connect Canvas again.
+        Assignments, study plans, and files you already have stay until you delete your account.
+      </p>
+      <p class="token-help">
+        To revoke the token in Canvas too, delete it under Account, Settings, Approved Integrations.
+      </p>
+      <form method="post" action="{% url 'disconnect_canvas' %}">
+        {% csrf_token %}
+        <button type="submit" class="button-danger">Disconnect Canvas</button>
+      </form>
+    {% else %}
+      <p role="status">No Canvas connection is saved.</p>
+    {% endif %}
+  </section>
+
+  <p><a class="button-secondary" href="{% url 'settings' %}">Cancel</a></p>
+{% endblock %}

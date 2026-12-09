@@ -6,6 +6,9 @@
   <section class="canvas-settings" aria-labelledby="settings-heading">
     <h1 id="settings-heading">Settings</h1>
     <p class="intro">Manage your Canvas+ account connections.</p>
+    {% for message in messages %}
+      <p class="{{ message.tags }}" role="status">{{ message }}</p>
+    {% endfor %}
 
     <section aria-labelledby="canvas-connection-heading">
       <h2 id="canvas-connection-heading">Canvas connection</h2>
@@ -17,6 +20,7 @@
       {% if saved_token_last_four %}
         <p>Saved token: <span aria-label="Hidden token characters">••••</span>{{ saved_token_last_four }}</p>
         <p class="token-help">Enter a new token below to replace your saved connection.</p>
+        <p><a class="button-danger" href="{% url 'disconnect_canvas' %}">Disconnect Canvas</a></p>
       {% endif %}
 
       {% if canvas_connected %}
@@ -64,6 +68,18 @@
           {% if has_calendar_subscription %}Rotate subscription URL{% else %}Create subscription URL{% endif %}
         </button>
       </form>
+    </section>
+
+    <section aria-labelledby="password-heading">
+      <h2 id="password-heading">Password</h2>
+      <p>Changing your password signs you out on every other device.</p>
+      <p><a class="button-secondary" href="{% url 'password_change' %}">Change password</a></p>
+    </section>
+
+    <section aria-labelledby="delete-account-heading">
+      <h2 id="delete-account-heading">Delete account</h2>
+      <p>Permanently delete your Canvas+ account, your saved Canvas connection, and your uploaded files.</p>
+      <p><a class="button-danger" href="{% url 'delete_account' %}">Delete account</a></p>
     </section>
   </section>
 
