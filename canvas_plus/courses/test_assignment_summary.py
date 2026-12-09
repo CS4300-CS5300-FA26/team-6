@@ -3,6 +3,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from courses.assignment_summary import split_assignments
+
 NOW = datetime(2026, 11, 16, 12, tzinfo=timezone.utc)
 
 
@@ -26,7 +28,6 @@ def item(title, days=None, score=None):
 ])
 def test_split_summary(assignments, upcoming, past):
     """Each view has the correct membership and ordering; trimming is the view's job."""
-    from courses.assignment_summary import split_assignments  # pylint: disable=import-outside-toplevel,import-error
     result = split_assignments(assignments, NOW)
     assert [entry["title"] for entry in result["upcoming"]] == upcoming
     assert [entry["title"] for entry in result["past"]] == past

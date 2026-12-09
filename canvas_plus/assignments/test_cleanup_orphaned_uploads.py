@@ -1,6 +1,4 @@
 """Tests for the cleanup_orphaned_uploads management command."""
-# Django supplies managers dynamically; pytest resolves application imports.
-# pylint: disable=no-member,import-error
 
 from datetime import timedelta
 from io import StringIO

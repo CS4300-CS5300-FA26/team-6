@@ -5,7 +5,7 @@ from django.urls import path
 from . import views
 
 #give app namespace so there are no url conflicts
-app_name = "availability" # pylint: disable=invalid-name
+app_name = "availability"  # pylint: disable=invalid-name  # Django looks for this exact name
 
 urlpatterns = [
     #Main page for viewing and creating availability entries.

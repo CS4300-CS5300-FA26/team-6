@@ -52,7 +52,7 @@ class Assignment(models.Model):
         blank=True,
     )
 
-    class Meta:  # pylint: disable=too-few-public-methods
+    class Meta:  # pylint: disable=too-few-public-methods  # Django Meta is config, not behavior
         """One student mirrors one Canvas assignment at most."""
 
         constraints = [
@@ -110,7 +110,7 @@ class Attachment(models.Model):
     )
     category = models.CharField(max_length=50, blank=True, default="")
 
-    class Meta:  # pylint: disable=too-few-public-methods
+    class Meta:  # pylint: disable=too-few-public-methods  # Django Meta is config, not behavior
         """A file links to an assignment at most once."""
 
         constraints = [
@@ -135,8 +135,7 @@ class Attachment(models.Model):
 
     def _linked_owner_ids(self):
         """Collect the owner of this link and of the records it links."""
-        # Foreign key attributes resolve to related instances only at runtime.
-        # pylint: disable=no-member
+        # pylint: disable=no-member  # pylint sees ForeignKey fields, not the *_id and related rows
         return {
             "user": self.user_id,
             "assignment": self.assignment.user_id if self.assignment_id else None,
@@ -167,7 +166,7 @@ class EffortEstimateAICall(models.Model):
     )
     created_at = models.DateTimeField(default=timezone.now, editable=False)
 
-    class Meta:  # pylint: disable=too-few-public-methods
+    class Meta:  # pylint: disable=too-few-public-methods  # Django Meta is config, not behavior
         """Use the call timestamp for efficient rolling-window queries."""
 
         indexes = [

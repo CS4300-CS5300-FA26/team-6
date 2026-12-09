@@ -4,7 +4,6 @@ from unittest.mock import patch
 import pytest
 from bs4 import BeautifulSoup
 
-# pylint: disable=import-error
 from courses.test_sandbox_views import SandboxTestCase, canvas_assignment
 from courses.tests import CURRENT_COURSE
 

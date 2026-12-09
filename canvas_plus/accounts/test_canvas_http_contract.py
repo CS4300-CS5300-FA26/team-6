@@ -7,6 +7,7 @@ Contracts: Canvas basics/file.pagination and basics/file.throttling.
 
 import json
 from datetime import datetime, timezone
+from io import BytesIO
 from unittest.mock import Mock, patch
 
 import pytest
@@ -45,7 +46,7 @@ def http_response(payload, *, status=200, headers=None):
     """Use requests' actual JSON decoding and case-insensitive header/Link parsing."""
     response = requests.Response()
     response.status_code = status
-    response._content = json.dumps(payload).encode()  # pylint: disable=protected-access
+    response.raw = BytesIO(json.dumps(payload).encode())
     response.headers.update({"Content-Type": "application/json", **(headers or {})})
     return response
 

@@ -8,7 +8,7 @@ def main():
     """Run administrative tasks."""
     os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'canvas_plus.settings')
     try:
-        # pylint: disable-next=import-outside-toplevel
+        # pylint: disable-next=import-outside-toplevel  # inside try to explain a missing Django
         from django.core.management import execute_from_command_line
     except ImportError as exc:
         raise ImportError(

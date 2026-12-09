@@ -1,7 +1,5 @@
 """Behave step definitions for Canvas course content search."""
-# Behave registers its step decorators dynamically.
-# Pylint cannot correctly infer their callable behavior.
-# pylint: disable=not-callable
+# pylint: disable=not-callable  # behave sets given/when/then at import; pylint sees placeholders
 
 from behave import given, when, then
 from django.contrib.auth import get_user_model

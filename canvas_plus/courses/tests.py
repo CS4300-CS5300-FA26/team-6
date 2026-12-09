@@ -1,4 +1,5 @@
 """Integration tests for the course list and course pages."""
+from datetime import datetime, timezone
 from unittest.mock import ANY, patch
 
 import pytest
@@ -10,7 +11,6 @@ from django.core.cache import cache
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-# pylint: disable=import-error
 from accounts.canvas_client import CanvasAPIError, CanvasAuthenticationError
 from accounts.models import CanvasConnection
 from courses.test_hub_helpers import (
@@ -423,8 +423,7 @@ class CourseHubTests(ConnectedStudentTestCase):
         """The shared course key survives 59:59, then expires after the one-hour TTL."""
         cache.clear()
         self.addCleanup(cache.clear)
-        # Django resolves this model field to a datetime on saved instances.
-        # pylint: disable-next=no-member
+        # pylint: disable-next=no-member  # pylint sees DateTimeField; a saved row holds a datetime
         key = f"canvas-courses:{self.connection.pk}:{self.connection.updated_at.timestamp()}"
         clock = hub_cache_clock(self.addCleanup)
         first = self.client.get(reverse("course_list"))
@@ -445,8 +444,7 @@ class CourseHubTests(ConnectedStudentTestCase):
         """A course list cached under the assignments-page key prevents a Canvas courses call."""
         cache.clear()
         self.addCleanup(cache.clear)
-        # Django resolves this model field to a datetime on saved instances.
-        # pylint: disable-next=no-member
+        # pylint: disable-next=no-member  # pylint sees DateTimeField; a saved row holds a datetime
         key = f"canvas-courses:{self.connection.pk}:{self.connection.updated_at.timestamp()}"
         cache.set(key, self.active_courses, 3600)
 
@@ -664,7 +662,6 @@ class CourseAssignmentSummaryTests(ConnectedStudentTestCase):
 
     def test_default_and_invalid_view_show_upcoming(self):
         """Upcoming is the default and invalid toggle values fall back to it."""
-        from datetime import datetime, timezone  # pylint: disable=import-outside-toplevel
         assignments = [{"title": "Future homework", "due_date": datetime(
             2099, 1, 2, 18, 30, tzinfo=timezone.utc), "score": None},
             {"title": "Old homework", "due_date": datetime(
@@ -678,7 +675,6 @@ class CourseAssignmentSummaryTests(ConnectedStudentTestCase):
 
     def test_past_shows_scores_and_pending_grades(self):
         """Released zero scores are displayed and overdue ungraded work says so."""
-        from datetime import datetime, timezone  # pylint: disable=import-outside-toplevel
         assignments = [
             {"title": "Graded early", "due_date": None, "score": 0, "points_possible": 100},
             {"title": "Pending", "due_date": datetime(2000, 1, 1, tzinfo=timezone.utc),

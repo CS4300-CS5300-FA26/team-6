@@ -554,6 +554,9 @@ Joshua Douglas used Claude Code to plan the fix from the pentest report's recomm
 #### Content Security Policy (issue 178)
 
 Joshua Douglas used Claude Code (Claude Opus 5.5) to implement the pentest report's recommended fix for item I2: turning on Django's built-in CSP middleware, moving the inline scripts, onload handler, and style blocks into static files, and writing the pytest and Behave tests (seen failing before the fix). Gemini 4 Neon (via Antigravity) reviewed the branch against the issue's acceptance criteria and the report before the PR was opened.
+#### Pylint suppression review (issue 187)
+
+Joshua Douglas used Claude Code (Claude Opus 5.5) to review every pylint suppression in the project. Claude Code found that the import-error suppressions came from pylint not seeing canvas_plus/ as a source root, fixed that in the pylint config, removed the suppressions pylint reported as no longer needed, fixed the ones that had a clean fix, added an inline reason to the rest, and added a test plus a lint gate so suppressions without a reason or that are no longer needed fail CI. Gemini 4 Neon (via Antigravity) reviewed the branch and removed a few more suppressions (a migration's unused-argument disables and a duplicate-code disable in the assignments tests), corrected two inaccurate reasons, and tightened the suppression test. Claude Code checked those edits and re-ran pytest, Behave, and pylint with the CI settings before the PR was opened.
 
 ### Administrative Access Security
 

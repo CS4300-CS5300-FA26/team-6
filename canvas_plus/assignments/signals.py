@@ -15,13 +15,13 @@ def _delete_stored_object(storage, name):
     """Best-effort deletion of a stored upload after its DB transaction commits."""
     try:
         storage.delete(name)
-    # Storage backends raise provider-specific errors beyond OSError.
-    except Exception:  # pylint: disable=broad-exception-caught
+    except Exception:  # pylint: disable=broad-exception-caught  # S3 errors are not OSError
         logger.exception("Unable to delete stored file %s", name)
 
 
 @receiver(post_delete, sender=StudyFile, dispatch_uid="assignments.delete_study_file_object")
-def delete_study_file_on_commit(sender, instance, **kwargs):  # pylint: disable=unused-argument
+# pylint: disable-next=unused-argument  # Django calls receivers with sender= and extra kwargs
+def delete_study_file_on_commit(sender, instance, **kwargs):
     """Schedule stored object deletion once the StudyFile deletion commits."""
     if instance.file and instance.file.name:
         storage = instance.file.storage
